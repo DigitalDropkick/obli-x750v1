@@ -274,6 +274,23 @@ define("wireless.monitor","Wireless monitor capture","SECURITY",{"/usr/sbin/tcpd
 	p.artifacts={artifact("wireless.pcap",o.capture_mib*1048576,"wireless_capture")};p.artifacts[1].content_type="application/vnd.tcpdump.pcap";return a
 end)
 
+define("wireless.deauth","Deauthenticate a client","DISRUPTIVE",{"/usr/bin/aireplay-ng"},common({
+	live("phy","Radio","wireless_phys"),integer("channel","Channel (0 = keep current shared channel)",0,0,196),
+	text("ap","Access point BSSID","00:00:00:00:00:00","mac"),
+	text("client","Client address","00:00:00:00:00:00","mac"),
+	integer("count","Deauth frames (0 = until stopped)",10,0,1000)
+}),function(o,c,p)
+	local radio;for _,item in ipairs(c.wireless_phys or {}) do if item.value==o.phy then radio=item end end
+	assert(radio,"Select a current wireless radio")
+	if o.channel~=0 then assert(not radio.active,"This radio has active interfaces; keep its current channel or select an unused radio") end
+	local function mac(v,label) assert(v:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$"),label.." must be a MAC address");return v:lower() end
+	mac(o.ap,"Access point");mac(o.client,"Client")
+	p.hardware="monitor";p.resource="wireless-"..o.phy;p.window=true;p.monitor=true
+	p.confirm="DEAUTH "..o.client.." FROM "..o.ap.." ON "..o.phy
+	local a={"/usr/bin/aireplay-ng","--deauth",tostring(o.count),"-a",o.ap:lower(),"-c",o.client:lower(),"@MONITOR@"}
+	return a
+end)
+
 define("usb.power","USB hub port power","DISRUPTIVE",{"/usr/sbin/uhubctl"},common({
 	optional_live("hub","USB hub","usb_hubs"),choice("operation","Operation",{"status","on","off","cycle"}),integer("port","Hub port",1,1,255),integer("delay","Cycle delay (seconds)",2,1,120)
 }),function(o,c,p)

@@ -1328,6 +1328,57 @@
 				]
 			)
 		);
+		var radarCanvas = document.getElementById('ddk-radar');
+		if (radarCanvas)
+			radarCanvas.addEventListener('click', function (ev) {
+				var rect = radarCanvas.getBoundingClientRect();
+				var x = ((ev.clientX - rect.left) / rect.width) * radarCanvas.width;
+				var y = ((ev.clientY - rect.top) / rect.height) * radarCanvas.height;
+				var best = null,
+					bestD = 12;
+				(radarCanvas._cells || []).forEach(function (c) {
+					var d = Math.sqrt((c.x - x) * (c.x - x) + (c.y - y) * (c.y - y));
+					if (d < bestD) {
+						bestD = d;
+						best = c;
+					}
+				});
+				if (best) radarCellDialog(best);
+			});
+	}
+	async function radarCellDialog(cell) {
+		var modules = await capabilities(),
+			byId = {};
+		modules.forEach(function (m) {
+			m.actions.forEach(function (a) {
+				byId[a.id] = { action: a, module: m };
+			});
+		});
+		var target = h('div', {});
+		showModal(cell.essid || cell.bssid, target);
+		replace(
+			target,
+			h(
+				'p',
+				{ class: 'ddk-muted' },
+				'BSSID ' + cell.bssid + ' · Channel ' + cell.channel + ' · ' + cell.rssi + ' dBm'
+			),
+			button('Hold & capture this channel', 'ddk-button ddk-button-primary', function () {
+				if (byId['wireless.monitor'])
+					launchAction(byId['wireless.monitor'].action, byId['wireless.monitor'].module, { channel: cell.channel });
+			}),
+			button('List our connected clients', 'ddk-button', function () {
+				if (byId['wireless.survey'])
+					launchAction(byId['wireless.survey'].action, byId['wireless.survey'].module, { operation: 'stations' });
+			}),
+			button('Deauthenticate a client', 'ddk-button', function () {
+				if (byId['wireless.deauth'])
+					launchAction(byId['wireless.deauth'].action, byId['wireless.deauth'].module, {
+						channel: cell.channel,
+						ap: cell.bssid
+					});
+			})
+		);
 	}
 	async function drawRadar() {
 		var canvas = document.getElementById('ddk-radar');
@@ -1391,26 +1442,30 @@
 			cells = cells.filter(function (c) {
 				return c.rssi > -120;
 			});
+			canvas._cells = cells;
+			canvas._cx = cx;
+			canvas._cy = cy;
+			canvas._rMax = rMax;
 			cells.forEach(function (c, i) {
 				var frac = Math.max(0, Math.min(1, (c.rssi + 120) / 80));
 				var r = rMax * (1 - frac * 0.85);
 				var angle = (i * 2.399963) % (Math.PI * 2);
-				var x = cx + Math.cos(angle) * r,
-					y = cy + Math.sin(angle) * r;
+				c.x = cx + Math.cos(angle) * r;
+				c.y = cy + Math.sin(angle) * r;
 				ctx.fillStyle = '#ffb454';
 				ctx.beginPath();
-				ctx.arc(x, y, 4, 0, Math.PI * 2);
+				ctx.arc(c.x, c.y, 5, 0, Math.PI * 2);
 				ctx.fill();
 				ctx.fillStyle = '#e8eef7';
 				ctx.font = '10px sans-serif';
-				ctx.fillText((c.essid || c.bssid) + ' ' + c.rssi + ' dBm', x + 7, y - 4);
+				ctx.fillText((c.essid || c.bssid) + ' ' + c.rssi + ' dBm', c.x + 8, c.y - 4);
 			});
 			if (note)
 				note.textContent =
 					cells.length +
 					' networks from survey ' +
 					survey.id +
-					'. Rings: center -40 dBm, edge -120 dBm.';
+					'. Click a dot for actions. Rings: center -40 dBm, edge -120 dBm.';
 		} catch (error) {
 			if (note) note.textContent = 'Radar refresh failed: ' + error.message;
 		}

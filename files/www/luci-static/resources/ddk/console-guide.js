@@ -119,6 +119,15 @@
 			requires: 'Select the interface or target for this job. Use an endpoint you manage for active tests.',
 			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
 		},
+		'wireless.deauth': {
+			name: 'Deauthenticate a client',
+			summary: 'Send bounded deauthentication frames to one client on a selected AP.',
+			output: 'Deauth job output',
+			module: 'wireless-diagnostics',
+			group: 'network',
+			requires: 'Select the interface or target for this job. Use an endpoint you manage for active tests.',
+			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
+		},
 		'wireless.monitor': {
 			name: 'Wi-Fi monitor capture',
 			summary: 'Capture wireless frames on a selected radio.',

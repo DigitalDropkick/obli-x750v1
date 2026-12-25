@@ -27,3 +27,4 @@ firmware.flashrom
 forensics.debug_server
 cellular.profile
 storage.clone
+wireless.deauth

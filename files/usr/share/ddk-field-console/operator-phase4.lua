@@ -206,7 +206,7 @@ local function wireless_schema(context)
 		native = { executable = "/usr/bin/iwinfo", executables = { "/usr/bin/iwinfo", "/usr/sbin/iw" }, version = "iwinfo 2022-12-15 / iw 5.16" },
 		fields = {
 			field("interface", "Wireless interface", "enum", interfaces[1] and interfaces[1].value or "", { options = interfaces }),
-			field("operation", "Operation", "enum", "info", { options = { "info", "scan", "stations" } }),
+			field("operation", "Operation", "enum", "scan", { options = { "info", "scan", "stations" } }),
 			field("wall_timeout", "Wall timeout (seconds)", "integer", 30, { min = 5, max = 2147480000, advanced = true })
 		}
 	}
