@@ -42,6 +42,7 @@ stop_pid() {
 	wait "$stop_value" 2>/dev/null || true
 }
 
+# shellcheck disable=SC2329  # invoked via trap, not by name
 cleanup() {
 	[ -z "$native_pid" ] || stop_pid "$native_pid"
 	[ -z "$helper_pid" ] || stop_pid "$helper_pid"
@@ -81,6 +82,7 @@ retain_partial_output() {
 	fi
 }
 
+# shellcheck disable=SC2329  # invoked indirectly via job control
 stop_job() {
 	trap - HUP INT TERM
 	[ -z "$native_pid" ] || stop_pid "$native_pid"
