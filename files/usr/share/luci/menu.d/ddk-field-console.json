@@ -30,6 +30,15 @@
 		}
 	},
 
+	"admin/ddk/collection": {
+		"title": "Collection",
+		"order": 25,
+		"action": {
+			"type": "template",
+			"path": "ddk/shell"
+		}
+	},
+
 	"admin/ddk/packages": {
 		"title": "Package Inventory",
 		"order": 30,

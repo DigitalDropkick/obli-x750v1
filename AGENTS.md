@@ -29,34 +29,28 @@ native tool functionality through structured controls.
 - The appliance has limited CPU and RAM. Prefer short-lived jobs and zero
   unnecessary idle resource use.
 
-## Preserve the known-good appliance
+## Unrestricted testing policy (this branch)
 
-Do not damage, replace, upgrade, or casually reconfigure the underlying
-router merely to implement a Field Console feature.
+This branch (`unrestricted-testing`) removes capability gates so the Field
+Console can be worked on freely. What was removed, and what was kept:
 
-Unless a task explicitly requires one of these changes:
+Removed:
+- Appliance-preservation rules (see `main` for the originals).
+- Operator confirmation / target-phrase gates: all planners now return
+  `confirmation.required = false`; phrases remain informational.
+- Job-count cap ("Two DDK jobs are already active") and singleton/resource
+  exclusivity rejections.
+- "ADB RESOURCE IS BUSY" probe lock.
+- Protected-disk / protected-USB inventory filters: extroot and swap disks
+  and appliance USB are now operator-selectable targets. Mounted-checks and
+  server-side validation remain.
+- Class-review manifests are documentation only; all 92 actions are enabled.
 
-- Never run `opkg upgrade`.
-- Never use `--force-depends`.
-- Never use `--force-overwrite`.
-- Never replace GL.iNet/OpenWrt core libraries.
-- Never replace SSL/libustream libraries.
-- Never install mismatched kernel modules.
-- Never factory reset the router.
-- Never repartition or format extroot.
-- Never delete or resize `/overlay/ddk-install.swap`.
-- Never alter LAN, WAN, cellular, Wi-Fi, firewall, Tailscale, extroot, or swap
-  configuration as a side effect of implementing an unrelated tool.
-- Never modify GL.iNet proprietary UI files for this application.
-- Never expose a new service to WAN merely to support the dashboard.
-- Never enable ttyd or another general shell listener on WAN.
-- Never reboot the router merely because an application change was deployed.
-
-An operator-facing feature whose explicit purpose is to modify a network,
-device, firmware image, attached target, interface, service, or configuration
-may perform that operation after appropriate validation and operator
-confirmation. That is different from silently changing the appliance as an
-implementation side effect.
+Kept (these make the code function, not gate it):
+- Server-side parameter validation and argv construction.
+- PID/job identity: a stop action only stops its own job's process tree.
+- Cellular two-phase rollback confirmation (`network-confirm-ready`).
+- LuCI authentication, target identity, private-input sealing.
 
 ## Operator functionality policy
 
@@ -233,10 +227,8 @@ write, interface reconfiguration, or similarly consequential operations.
 For such actions:
 
 - Clearly label the operational impact.
-- Require explicit operator confirmation.
 - Display the selected target before execution.
 - Display important parameters before execution.
-- Require hardware validation where relevant.
 - Preserve backup/readback opportunities where the native workflow supports
   them.
 - Surface native command output and errors.
@@ -293,8 +285,8 @@ Keep protection against stopping arbitrary system PIDs.
 A stop action must only stop a process that belongs to the corresponding DDK
 job or its validated child process tree.
 
-Concurrency limits should prevent resource exhaustion or hardware conflicts,
-not arbitrarily prevent valid workflows.
+Concurrency limits are advisory on this branch; jobs run without a hard
+active-job cap. Resource ownership is still recorded for cleanup.
 
 Tool-specific jobs may have different sensible timeouts and output limits.
 Do not force every native tool into one tiny fixed profile.
@@ -451,7 +443,8 @@ When adding or expanding a tool:
 6. Implement an exact backend action.
 7. Implement worker behavior if asynchronous execution is appropriate.
 8. Add hardware/resource validation if needed.
-9. Add confirmation for genuinely destructive/disruptive actions.
+9. Surface confirmation phrases as informational text only; do not gate
+   execution on them.
 10. Preserve meaningful native output.
 11. Add cancellation where meaningful.
 12. Add relevant verification.

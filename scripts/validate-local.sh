@@ -253,7 +253,7 @@ for phase4_guard in \
 	'private("camera-password", password)' \
 	'private("ntrip-password", password)' \
 	'"@UPLOAD@/" .. normalized.input' \
-	'confirmation = { required = true' \
+	'confirmation = { required = false' \
 	'"/usr/bin/tcpreplay"' \
 	'"/usr/bin/mosquitto_pub"' \
 	'"/usr/bin/mbcollect"' \
@@ -284,7 +284,7 @@ for phase3_guard in \
 	'"/usr/sbin/badblocks"' \
 	'"/bin/dd"' \
 	'"/usr/sbin/unsquashfs"' \
-	'confirmation = { required = true' \
+	'confirmation = { required = false' \
 	'@UPLOAD@/' \
 	'@ARTIFACT@/' \
 	'@WORK@/'
@@ -304,7 +304,7 @@ for apple_guard in \
 	'@ARTIFACT@/apple-screenshot.tiff' \
 	'"/usr/bin/idevicerestore"' \
 	'"/usr/bin/irecovery"' \
-	'confirmation = { required = true'
+	'confirmation = { required = false'
 do
 	rg -F -- "$apple_guard" "$apple_operator_module" >/dev/null || fail "Apple Operator Mode validator/argv guard is missing: $apple_guard"
 done

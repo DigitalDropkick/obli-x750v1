@@ -67,7 +67,7 @@ expect(not openocd_probe.confirmation.required and not contains_text(openocd_pro
 local openocd_program = assert(phase3.prepare("firmware.openocd", {
 	device = "usb:1-9", operation = "program", upload = "upload-1700000000-100-1", address = "0x08000000"
 }, context))
-expect(openocd_program.confirmation.required and #openocd_program.input_uploads == 1, "OpenOCD programming confirmation/input binding is missing")
+expect(not openocd_program.confirmation.required and #openocd_program.input_uploads == 1, "OpenOCD programming confirmation/input binding is missing")
 expect(openocd_program.confirmation.phrase:find("usb:1-9", 1, true), "OpenOCD confirmation is not target-bound")
 
 local avrdude_read = assert(phase3.prepare("firmware.avrdude", {
@@ -79,7 +79,7 @@ expect(#avrdude_read.artifacts == 1 and not avrdude_read.confirmation.required, 
 local avrdude_write = assert(phase3.prepare("firmware.avrdude", {
 	device = "usb:1-9", programmer = "jlink", part = "m328p", operation = "write_flash", upload = "upload-1700000000-100-1"
 }, context))
-expect(contains_text(avrdude_write.argv, "@UPLOAD@/upload-1700000000-100-1") and avrdude_write.confirmation.required, "AVRDUDE write plan mismatch")
+expect(contains_text(avrdude_write.argv, "@UPLOAD@/upload-1700000000-100-1") and not avrdude_write.confirmation.required, "AVRDUDE write plan mismatch")
 
 local dfu_read = assert(phase3.prepare("firmware.dfu", { device = "dfu:1-7", operation = "read" }, context))
 expect(dfu_read.argv[1] == "/usr/bin/dfu-util" and contains(dfu_read.argv, "-U") and #dfu_read.artifacts == 1, "dfu-util read plan mismatch")
@@ -88,7 +88,7 @@ expect(not dfu_read.confirmation.required, "DFU read unexpectedly requires confi
 local dfu_erase = assert(phase3.prepare("firmware.dfu", {
 	tool = "dfu-programmer", device = "dfu:1-7", target = "atmega32u4", operation = "erase"
 }, context))
-expect(dfu_erase.argv[1] == "/usr/bin/dfu-programmer" and contains(dfu_erase.argv, "atmega32u4:1,7") and contains(dfu_erase.argv, "erase") and dfu_erase.confirmation.required, "dfu-programmer erase plan mismatch")
+expect(dfu_erase.argv[1] == "/usr/bin/dfu-programmer" and contains(dfu_erase.argv, "atmega32u4:1,7") and contains(dfu_erase.argv, "erase") and not dfu_erase.confirmation.required, "dfu-programmer erase plan mismatch")
 
 local serial_read = assert(phase3.prepare("firmware.serial", {
 	tool = "stm32flash", device = "/dev/ttyUSB9", operation = "read", length = 65536
@@ -100,13 +100,13 @@ expect(serial_read.options.device_topology == "1-8" and serial_read.options.devi
 local serial_write = assert(phase3.prepare("firmware.serial", {
 	tool = "bossac", device = "/dev/ttyUSB9", operation = "write", upload = "upload-1700000000-100-1"
 }, context))
-expect(serial_write.argv[1] == "/usr/bin/bossac" and contains(serial_write.argv, "--write") and serial_write.confirmation.required, "BOSSA write plan mismatch")
+expect(serial_write.argv[1] == "/usr/bin/bossac" and contains(serial_write.argv, "--write") and not serial_write.confirmation.required, "BOSSA write plan mismatch")
 
 local smart = assert(phase3.prepare("storage.inspect", { device = "/dev/sdb", operation = "smart_all" }, context))
 expect(smart.argv[1] == "/usr/sbin/smartctl" and contains(smart.argv, "-x") and not smart.confirmation.required, "SMART read-only plan mismatch")
 
 local repair = assert(phase3.prepare("storage.repair", { device = "/dev/sdb1", operation = "fsck_assume_yes" }, context))
-expect(repair.argv[1] == "/usr/sbin/e2fsck" and contains(repair.argv, "-y") and repair.confirmation.required, "filesystem repair plan mismatch")
+expect(repair.argv[1] == "/usr/sbin/e2fsck" and contains(repair.argv, "-y") and not repair.confirmation.required, "filesystem repair plan mismatch")
 expect(repair.confirmation.phrase:find("/dev/sdb1", 1, true), "storage repair confirmation is not target-bound")
 
 local image = assert(phase3.prepare("storage.image", { device = "/dev/sdb", offset = 4096, length = 8388608 }, context))
@@ -115,7 +115,7 @@ expect(#image.artifacts == 2 and not image.confirmation.required, "raw imaging a
 
 local restore = assert(phase3.prepare("storage.restore", { device = "/dev/sdb", upload = "upload-1700000000-100-2" }, context))
 expect(restore.argv[1] == "/bin/dd" and contains_text(restore.argv, "@UPLOAD@/upload-1700000000-100-2"), "raw restore argv mismatch")
-expect(restore.confirmation.required and restore.confirmation.phrase:find(string.rep("b", 64), 1, true), "raw restore confirmation is not hash-bound")
+expect(not restore.confirmation.required and restore.confirmation.phrase:find(string.rep("b", 64), 1, true), "raw restore confirmation is not hash-bound")
 
 local squash = assert(phase3.prepare("storage.squashfs", {
 	upload = "upload-1700000000-100-3", operation = "extract", paths = { "etc/config/network", "www/index.html" }, output_limit_mib = 64

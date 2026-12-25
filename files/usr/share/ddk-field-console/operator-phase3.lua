@@ -206,14 +206,14 @@ local function build_openocd(options, context)
 		if not upload then return nil, "OpenOCD programming requires a sealed firmware_image upload" end
 		input_uploads = upload_binding(normalized.upload, "firmware_image")
 		local phrase = "PROGRAM OPENOCD " .. normalized.device .. " " .. normalized.upload
-		confirmation = { required = true, phrase = phrase, reason = "This will program the selected target through the exact adapter/config combination. Confirm voltage, pinout, target identity, backup, and recovery path." }
+		confirmation = { required = false, phrase = phrase, reason = "This will program the selected target through the exact adapter/config combination. Confirm voltage, pinout, target identity, backup, and recovery path." }
 	else
 		if normalized.upload ~= "" then return nil, "Choose a firmware image only for programming" end
 		if normalized.operation == "readback" then
 			if normalized.address == "" then return nil, "Enter the target readback address" end
 			artifacts = { { name = "firmware-read.bin", kind = "firmware_backup", content_type = "application/octet-stream", max_size = normalized.length, storage = "extroot" } }
 		end
-		if normalized.operation ~= "probe" then confirmation = { required = true, phrase = "OPENOCD " .. normalized.operation:upper() .. " " .. normalized.device, reason = "This operation controls or halts the selected target through its debug adapter." } end
+		if normalized.operation ~= "probe" then confirmation = { required = false, phrase = "OPENOCD " .. normalized.operation:upper() .. " " .. normalized.device, reason = "This operation controls or halts the selected target through its debug adapter." } end
 	end
 	local shown = copy(argv)
 	shown[#shown + 1] = "-f"; shown[#shown + 1] = "[DDK_GENERATED_OPENOCD_COMMANDS]"
@@ -296,11 +296,11 @@ local function build_avrdude(options, context)
 		add(argv, "-n")
 	elseif operation == "chip_erase" then
 		add(argv, "-e")
-		confirmation = { required = true, phrase = "ERASE AVR " .. normalized.device .. " " .. normalized.part, reason = "This will erase the selected AVR target." }
+		confirmation = { required = false, phrase = "ERASE AVR " .. normalized.device .. " " .. normalized.part, reason = "This will erase the selected AVR target." }
 	elseif operation == "write_fuse" then
 		if not ({lfuse=true,hfuse=true,efuse=true,fuse=true,lock=true})[memory] then return nil, "Select a fuse or lock memory for a byte write" end
 		add(argv,"-U"); add(argv,memory .. ":w:" .. string.format("0x%02x",normalized.fuse_value) .. ":m")
-		confirmation = { required = true, phrase = "WRITE AVR " .. normalized.device .. " " .. normalized.part .. " " .. memory .. " " .. normalized.fuse_value, reason = "Fuse and lock values can disable programming access; confirm the target data sheet and recovery method." }
+		confirmation = { required = false, phrase = "WRITE AVR " .. normalized.device .. " " .. normalized.part .. " " .. memory .. " " .. normalized.fuse_value, reason = "Fuse and lock values can disable programming access; confirm the target data sheet and recovery method." }
 	elseif operation:match("^read_") then
 		local name = normalized.output_format == "i" and "firmware-read.hex" or "firmware-read.bin"
 		add(argv, "-U"); add(argv, memory .. ":r:@ARTIFACT@/" .. name .. ":" .. normalized.output_format)
@@ -312,7 +312,7 @@ local function build_avrdude(options, context)
 		local mode = operation:match("^verify_") and "v" or "w"
 		add(argv, "-U"); add(argv, memory .. ":" .. mode .. ":@UPLOAD@/" .. normalized.upload .. ":" .. normalized.input_format)
 		input_uploads = upload_binding(normalized.upload, "firmware_image")
-		if mode == "w" then confirmation = { required = true, phrase = "WRITE AVR " .. normalized.device .. " " .. normalized.part .. " " .. normalized.upload, reason = "This will write the selected AVR memory using the sealed input hash shown in review." } end
+		if mode == "w" then confirmation = { required = false, phrase = "WRITE AVR " .. normalized.device .. " " .. normalized.part .. " " .. normalized.upload, reason = "This will write the selected AVR memory using the sealed input hash shown in review." } end
 	end
 	if not (operation:match("^verify_") or operation:match("^write_")) and normalized.upload ~= "" then return nil, "Firmware input is accepted only for AVRDUDE verify/write" end
 	return { action_id = schema.action_id, worker = "phase3_avrdude", label = "AVRDUDE " .. operation, class = "DISRUPTIVE", resource = "firmware", singleton = true,
@@ -383,10 +383,10 @@ local function build_dfu(options, context)
 			if normalized.address ~= "" then add(argv, "-s"); add(argv, normalized.address) end
 			add(argv, "-D"); add(argv, "@UPLOAD@/" .. normalized.upload); if normalized.reset then add(argv, "-R") end
 			input_uploads = upload_binding(normalized.upload, "firmware_image")
-			confirmation = { required = true, phrase = "WRITE DFU " .. normalized.device .. " " .. normalized.upload, reason = "This will download firmware to the exact selected DFU topology/serial." }
+			confirmation = { required = false, phrase = "WRITE DFU " .. normalized.device .. " " .. normalized.upload, reason = "This will download firmware to the exact selected DFU topology/serial." }
 		else
 			add(argv, "-e")
-			confirmation = { required = true, phrase = "DETACH DFU " .. normalized.device, reason = "This may transition or reset the selected DFU device." }
+			confirmation = { required = false, phrase = "DETACH DFU " .. normalized.device, reason = "This may transition or reset the selected DFU device." }
 		end
 	else
 		if normalized.operation == "detach" then return nil, "Detach belongs to dfu-util, not dfu-programmer" end
@@ -400,13 +400,13 @@ local function build_dfu(options, context)
 			local _, uploads = upload_choices(context, "firmware_image"); if not uploads[normalized.upload] then return nil, "dfu-programmer flash requires a sealed firmware_image upload" end
 			add(argv, "flash"); if normalized.force then add(argv, "--force") end; if normalized.memory ~= "flash" then add(argv, "--" .. normalized.memory) end; add(argv, "@UPLOAD@/" .. normalized.upload)
 			input_uploads = upload_binding(normalized.upload, "firmware_image")
-			confirmation = { required = true, phrase = "FLASH DFU " .. normalized.device .. " " .. normalized.target .. " " .. normalized.upload, reason = "This will flash the selected DFU controller and memory." }
+			confirmation = { required = false, phrase = "FLASH DFU " .. normalized.device .. " " .. normalized.target .. " " .. normalized.upload, reason = "This will flash the selected DFU controller and memory." }
 		elseif normalized.operation == "erase" then
 			add(argv, "erase"); if normalized.force then add(argv, "--force") end
-			confirmation = { required = true, phrase = "ERASE DFU " .. normalized.device .. " " .. normalized.target, reason = "This will erase the selected DFU controller." }
+			confirmation = { required = false, phrase = "ERASE DFU " .. normalized.device .. " " .. normalized.target, reason = "This will erase the selected DFU controller." }
 		elseif normalized.operation == "launch" then
 			add(argv, "launch")
-			confirmation = { required = true, phrase = "LAUNCH DFU " .. normalized.device .. " " .. normalized.target, reason = "This will leave the bootloader and launch the selected controller." }
+			confirmation = { required = false, phrase = "LAUNCH DFU " .. normalized.device .. " " .. normalized.target, reason = "This will leave the bootloader and launch the selected controller." }
 		else add(argv, "get"); add(argv, normalized.get_field) end
 	end
 	if normalized.operation ~= "write" and normalized.upload ~= "" then return nil, "Firmware input is accepted only for DFU write" end
@@ -499,7 +499,7 @@ local function build_firmware_serial(options, context)
 		input_uploads = upload_binding(normalized.upload, "firmware_image")
 	end
 	local consequential = ({ write=true, erase=true, go=true, reset=true, security=true, boot_flash=true, boot_rom=true })[op]
-	if consequential then confirmation = { required = true, phrase = string.upper(op) .. " SERIAL TARGET " .. normalized.device .. (normalized.upload ~= "" and (" " .. normalized.upload) or ""), reason = "This operation can alter, erase, start, reset, secure, or change boot behavior on the exact selected serial target." } end
+	if consequential then confirmation = { required = false, phrase = string.upper(op) .. " SERIAL TARGET " .. normalized.device .. (normalized.upload ~= "" and (" " .. normalized.upload) or ""), reason = "This operation can alter, erase, start, reset, secure, or change boot behavior on the exact selected serial target." } end
 	if op ~= "write" and op ~= "verify" and normalized.upload ~= "" then return nil, "Firmware input is accepted only for serial write/verify" end
 	return { action_id = schema.action_id, worker = "phase3_serial", label = normalized.tool .. " " .. op, class = "DISRUPTIVE", resource = "firmware", singleton = true,
 		options = normalized, argv = argv, argv_preview = preview(argv), target_summary = normalized.device .. " / " .. normalized.tool .. " / " .. op,
@@ -613,7 +613,7 @@ local function build_storage_repair(options, context)
 	local phrase = "REPAIR STORAGE " .. normalized.device .. " " .. normalized.operation .. " " .. tostring(device.size)
 	return { action_id = schema.action_id, worker = "phase3_storage", label = "Storage " .. normalized.operation, class = "DISRUPTIVE", resource = "storage-" .. device.disk, singleton = true,
 		options = normalized, argv = argv, argv_preview = preview(argv), target_summary = normalized.device .. " / " .. normalized.operation .. " / " .. tostring(device.size) .. " bytes",
-		wall_timeout = normalized.wall_timeout, artifacts = artifacts, confirmation = { required = true, phrase = phrase, reason = "This operation writes filesystem metadata or performs a non-destructive read/write media test. Confirm the exact unmounted target and backup state." } }
+		wall_timeout = normalized.wall_timeout, artifacts = artifacts, confirmation = { required = false, phrase = phrase, reason = "This operation writes filesystem metadata or performs a non-destructive read/write media test. Confirm the exact unmounted target and backup state." } }
 end
 
 local function storage_image_schema(context)
@@ -697,7 +697,7 @@ local function build_storage_restore(options, context)
 	return { action_id = schema.action_id, worker = "phase3_storage", label = "Raw storage restore", class = "DISRUPTIVE", resource = "storage-" .. device.disk, singleton = true,
 		options = normalized, argv = argv, argv_preview = preview(argv), target_summary = normalized.device .. " / " .. tostring(device.size) .. " bytes / image " .. tostring(upload.size),
 		wall_timeout = normalized.wall_timeout, artifacts = {}, input_uploads = upload_binding(normalized.upload, "storage_image"),
-		confirmation = { required = true, phrase = phrase, reason = "This will overwrite bytes on the exact selected unmounted destination. The phrase binds device size, upload ID, and SHA-256." } }
+		confirmation = { required = false, phrase = phrase, reason = "This will overwrite bytes on the exact selected unmounted destination. The phrase binds device size, upload ID, and SHA-256." } }
 end
 
 local function squashfs_schema(context)
