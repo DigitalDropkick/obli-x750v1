@@ -392,6 +392,7 @@
 		var routes = [
 			['overview', 'Overview', 'home'],
 			['tools', 'Tool library', 'tools'],
+			['collection', 'Collection', 'radio'],
 			['jobs', 'Jobs & cases', 'jobs'],
 			['settings#inputs', 'Input files', 'files'],
 			['packages', 'Packages', 'packages'],
@@ -1269,6 +1270,150 @@
 				? h('p', { class: 'ddk-alert', 'data-unavailable-action': action.id }, action.unavailable_reason)
 				: null
 		);
+	}
+	async function renderCollection() {
+		var modules = await capabilities(),
+			actions = {};
+		modules.forEach(function (m) {
+			m.actions.forEach(function (a) {
+				actions[a.id] = { action: a, module: m };
+			});
+		});
+		var collectors = [
+			{ id: 'wireless.survey', note: 'Live scan of nearby Wi-Fi networks, signal and channel.' },
+			{ id: 'wireless.monitor', note: 'Monitor-mode capture on one radio. PCAP export.' },
+			{ id: 'capture.lan_metadata_snapshot', note: 'Bounded LAN metadata capture on br-lan.' },
+			{ id: 'capture.ring', note: 'Rotating packet capture to extroot.' },
+			{ id: 'cellular.diagnostics', note: 'EC25 signal, serving system and cell location.' },
+			{ id: 'radio.rtl433_snapshot', note: '433/868/915 MHz ISM decoding via USB RTL-SDR.' },
+			{ id: 'adsb.receive', note: 'ADS-B aircraft tracking via USB RTL-SDR.' },
+			{ id: 'radio.ais', note: 'AIS vessel traffic via USB RTL-SDR.' },
+			{ id: 'radio.receiver_tools', note: 'RTL-SDR benchmark, PPM check, or I/Q stream.' },
+			{ id: 'gps.snapshot', note: 'Position snapshot from an external USB GNSS receiver.' },
+			{ id: 'camera.still_snapshot', note: 'Single still from an attached UVC camera.' },
+			{ id: 'serial.console', note: 'Bounded serial console on an attached adapter.' }
+		];
+		var cards = collectors
+			.filter(function (c) {
+				return actions[c.id];
+			})
+			.map(function (c) {
+				var entry = actions[c.id];
+				return card(
+					entry.action.label || c.id,
+					'COLLECTOR',
+					[
+						h('p', { class: 'ddk-muted' }, c.note),
+						button('Start', 'ddk-button ddk-button-primary', function () {
+							launchAction(entry.action, entry.module);
+						})
+					]
+				);
+			});
+		replace(
+			app,
+			brand('Collection', 'Kick off a scan or capture. Every run is a bounded, reviewed job; raw artifacts download from Jobs & cases.'),
+			sectionHeading('Collectors', 'Each button opens the reviewed setup for that collector, then starts the job.'),
+			h('div', { class: 'ddk-quick-grid' }, cards),
+			sectionHeading('Live radar', 'Plotted from the latest wireless survey. Re-runs the survey on each refresh.'),
+			card(
+				'Radar',
+				'LIVE VIEW',
+				[
+					h('canvas', { id: 'ddk-radar', width: 640, height: 360, class: 'ddk-radar' }),
+					h('p', { class: 'ddk-muted' }, 'Waiting for a wireless survey.'),
+					button('Refresh radar', 'ddk-button', function () {
+						drawRadar();
+					})
+				]
+			)
+		);
+	}
+	async function drawRadar() {
+		var canvas = document.getElementById('ddk-radar');
+		if (!canvas) return;
+		var ctx = canvas.getContext('2d');
+		var note = canvas.parentNode && canvas.parentNode.querySelector('.ddk-muted');
+		ctx.clearRect(0, 0, canvas.width, canvas.height);
+		ctx.strokeStyle = '#2b3a55';
+		ctx.lineWidth = 1;
+		var cx = canvas.width / 2,
+			cy = canvas.height / 2,
+			rMax = Math.min(cx, cy) - 24;
+		for (var ring = 1; ring <= 3; ring++) {
+			ctx.beginPath();
+			ctx.arc(cx, cy, (rMax * ring) / 3, 0, Math.PI * 2);
+			ctx.stroke();
+		}
+		ctx.fillStyle = '#9db2d0';
+		ctx.font = '11px sans-serif';
+		ctx.fillText('-40 dBm', cx + rMax - 52, cy - rMax - 6);
+		ctx.fillText('-120 dBm', cx + rMax - 58, cy + rMax + 14);
+		ctx.fillStyle = '#e8eef7';
+		ctx.beginPath();
+		ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+		ctx.fill();
+		try {
+			var jobs = await exec(['job', 'list']);
+			var survey = null;
+			jobs
+				.filter(function (j) {
+					return j.metadata && j.metadata.action_id === 'wireless.survey';
+				})
+				.sort(function (a, b) {
+					return Number(b.metadata.created_at || 0) - Number(a.metadata.created_at || 0);
+				})
+				.forEach(function (j) {
+					if (!survey && j.status !== 'running') survey = j;
+				});
+			if (!survey) {
+				if (note) note.textContent = 'No completed wireless survey yet. Run "Wireless Survey" above, then refresh.';
+				return;
+			}
+			var state = await exec(['job', 'status', survey.id]);
+			var text = jobOutput(state) || '';
+			var cells = [],
+				current = null;
+			text.split('\n').forEach(function (line) {
+				var m = line.match(/Cell \d+ - Address: ([0-9A-Fa-f:]{17})/);
+				if (m) {
+					current = { bssid: m[1].toUpperCase(), rssi: -120, channel: 0, essid: '' };
+					cells.push(current);
+				} else if (current) {
+					var s = line.match(/Signal:\s*(-?\d+) dBm/);
+					if (s) current.rssi = Number(s[1]);
+					var ch = line.match(/Channel:\s*(\d+)/);
+					if (ch) current.channel = Number(ch[1]);
+					var e = line.match(/ESSID:\s*"?([^"\n]*)"?/);
+					if (e) current.essid = e[1];
+				}
+			});
+			cells = cells.filter(function (c) {
+				return c.rssi > -120;
+			});
+			cells.forEach(function (c, i) {
+				var frac = Math.max(0, Math.min(1, (c.rssi + 120) / 80));
+				var r = rMax * (1 - frac * 0.85);
+				var angle = (i * 2.399963) % (Math.PI * 2);
+				var x = cx + Math.cos(angle) * r,
+					y = cy + Math.sin(angle) * r;
+				ctx.fillStyle = '#ffb454';
+				ctx.beginPath();
+				ctx.arc(x, y, 4, 0, Math.PI * 2);
+				ctx.fill();
+				ctx.fillStyle = '#e8eef7';
+				ctx.font = '10px sans-serif';
+				ctx.fillText((c.essid || c.bssid) + ' ' + c.rssi + ' dBm', x + 7, y - 4);
+			});
+			if (note)
+				note.textContent =
+					cells.length +
+					' networks from survey ' +
+					survey.id +
+					'. Rings: center -40 dBm, edge -120 dBm.';
+		} catch (error) {
+			if (note) note.textContent = 'Radar refresh failed: ' + error.message;
+		}
 	}
 	async function renderOverview() {
 		var values = await Promise.all([exec(['status']), capabilities(), exec(['job', 'list'])]),
@@ -3137,6 +3282,7 @@
 	var renderers = {
 		overview: renderOverview,
 		tools: renderTools,
+		collection: renderCollection,
 		packages: renderPackages,
 		jobs: renderJobs,
 		settings: renderSettings

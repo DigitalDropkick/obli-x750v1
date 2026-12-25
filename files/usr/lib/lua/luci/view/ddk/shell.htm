@@ -3,7 +3,7 @@
 	local util = require "luci.util"
 	local path = dispatcher.context.path or {}
 	local page = path[#path] or "overview"
-	local allowed = { overview = true, tools = true, packages = true, jobs = true, settings = true }
+	local allowed = { overview = true, tools = true, collection = true, packages = true, jobs = true, settings = true }
 	local session = tostring(dispatcher.context.authsession or "")
 	if not allowed[page] then page = "overview" end
 	if not session:match("^[a-fA-F0-9]+$") then session = "" end
@@ -36,6 +36,7 @@
 			<div class="ddk-nav-links">
 				<a<% if page == "overview" then %> class="active" aria-current="page"<% end %> href="<%=util.pcdata(base)%>/overview">Overview</a>
 				<a<% if page == "tools" then %> class="active" aria-current="page"<% end %> href="<%=util.pcdata(base)%>/tools">Tools</a>
+				<a<% if page == "collection" then %> class="active" aria-current="page"<% end %> href="<%=util.pcdata(base)%>/collection">Collection</a>
 				<a<% if page == "packages" then %> class="active" aria-current="page"<% end %> href="<%=util.pcdata(base)%>/packages">Packages</a>
 				<a<% if page == "jobs" then %> class="active" aria-current="page"<% end %> href="<%=util.pcdata(base)%>/jobs">Jobs</a>
 				<a<% if page == "settings" then %> class="active" aria-current="page"<% end %> href="<%=util.pcdata(base)%>/settings">Settings</a>
