@@ -11,9 +11,9 @@ fail() {
 }
 
 git diff --check
-[[ "$(tr -d '\r\n' < files/usr/share/ddk-field-console/VERSION)" == '4.1.0-beta.1' ]] || fail 'source version is not 4.1.0-beta.1'
-rg -F "X750 / v4.1.0-beta.1" files/www/luci-static/resources/ddk/console-app.js >/dev/null || fail 'frontend appliance version is not 4.1.0-beta.1'
-rg -F "Field Console version 4.1.0-beta.1" scripts/router-verify.sh >/dev/null || fail 'router verifier version is not 4.1.0-beta.1'
+[[ "$(tr -d '\r\n' < files/usr/share/ddk-field-console/VERSION)" == '4.2.1' ]] || fail 'source version is not 4.2.1'
+rg -F "X750 / v4.2.1" files/www/luci-static/resources/ddk/console-app.js >/dev/null || fail 'frontend appliance version is not 4.2.1'
+rg -F "Field Console version 4.2.1" scripts/router-verify.sh >/dev/null || fail 'router verifier version is not 4.2.1'
 bash -n deploy.sh verify.sh rollback.sh configure-swap-autostart.sh rollback-swap-autostart.sh post-reboot-verify.sh scripts/verify-browser-authenticated.sh scripts/audit-operator-release.sh
 sh -n scripts/router-install.sh scripts/router-verify.sh scripts/router-rollback.sh \
 	scripts/router-configure-swap-autostart.sh scripts/router-rollback-swap-autostart.sh \
@@ -592,6 +592,9 @@ while IFS= read -r file; do
 	size="$(wc -c < "$file")"
 	maximum=131072
 	[[ "$file" != files/usr/libexec/ddk-console ]] || maximum=262144
+	# Statically-linked SNMP deploy artifacts (snmpget/snmpwalk) are binaries,
+	# not source; they are installed by deploy.sh, not built here.
+	[[ "$file" == files/usr/libexec/ddk-snmp/* ]] && continue
 	[[ "$size" -le "$maximum" ]] || fail "oversized router asset: $file ($size bytes)"
 done < <(find files -type f | sort)
 
