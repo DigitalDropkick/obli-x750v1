@@ -20,7 +20,18 @@ Nothing pushed, nothing deployed to the GL-X750.
 - Result: `./scripts/validate-local.sh` exit 0, 7/7 tests pass.
 - Committed locally: `2c16ca0`. Not pushed (project git discipline).
 
-## 2026-12-25 — senior review + SDR research
+## 2026-12-25 — merge + deploy attempt
+
+- Imported deployed 4.2.1 (SNMP, ddk-network-tools, expanded network
+  discovery) onto merge-4.2.1; merged unrestricted-testing. Collection
+  page survived. Validator green after: version strings to 4.2.1,
+  network.smb review entry, ddk-snmp size exemption, test fixtures for
+  network.snmp/compare_scans, SC2329 suppressions.
+- Deploy blocked at remote installer allowlist (ddk-network-tools not
+  allowlisted) — fixed in 5f85db3, pushed. Deploy NOT yet run to completion;
+  router still on stock 4.2.1. STOPPING POINT: branch merge-4.2.1 pushed,
+  tree clean, awaiting model-serving restart. Next: re-run deploy.sh from
+  Acer (control socket via sshpass), then verify Collection page on device.
 
 - Read: docs/ (NEXT-MODULES, TARGET-ENVIRONMENT, ARCHITECTURE via
   references), tools/*.json registry (92 actions, all enabled),
