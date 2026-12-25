@@ -20,7 +20,16 @@ Nothing pushed, nothing deployed to the GL-X750.
 - Result: `./scripts/validate-local.sh` exit 0, 7/7 tests pass.
 - Committed locally: `2c16ca0`. Not pushed (project git discipline).
 
-## 2026-12-25 — merge + deploy attempt
+## 2026-12-25 — DEPLOYED
+
+- Re-ran deploy.sh from Acer after resyncing to HEAD (e506909). Deploy
+  exit 0; backup /root/ddk-backups/20261225T225104Z-field-console-v4.
+- Verified on device: VERSION 4.2.1, renderCollection + collection menu
+  entry present, operator-phase3 20x required=false / 0x required=true,
+  ddk-network-tools + ddk-snmp binaries installed, /ddk HTTP 301 (login
+  redirect). Router still on 4.2.1 lineage; no reboot, no service restart.
+- Remaining: browser smoke test of Collection page (login, cards launch
+  jobs, radar refresh against a real wireless.survey run).
 
 - Imported deployed 4.2.1 (SNMP, ddk-network-tools, expanded network
   discovery) onto merge-4.2.1; merged unrestricted-testing. Collection
