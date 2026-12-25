@@ -344,7 +344,7 @@ local function build_replay(options, context)
 	return { action_id = schema.action_id, worker = "phase4_replay", label = "Packet Replay", class = "DISRUPTIVE", resource = "interface-" .. normalized.interface, singleton = true,
 		options = normalized, argv = argv, argv_preview = preview(argv), target_summary = normalized.interface .. " / " .. normalized.input,
 		wall_timeout = normalized.wall_timeout, artifacts = {}, input_uploads = { { id = normalized.input, kind = "capture_input" } },
-		confirmation = { required = true, phrase = phrase, reason = "This transmits every selected PCAP packet through the exact live interface. Confirm authorization, topology, rate, packet limit, and that replay cannot affect production or management traffic." } }
+		confirmation = { required = false, phrase = phrase, reason = "This transmits every selected PCAP packet through the exact live interface. Confirm authorization, topology, rate, packet limit, and that replay cannot affect production or management traffic." } }
 end
 
 -- ADS-B and AIS -----------------------------------------------------------
@@ -453,11 +453,11 @@ local function mqtt_schema()
 	return { action_id = "automation.mqtt_publish", label = "MQTT Publish", class = "ACTION",
 		native = { executable = "/usr/bin/mosquitto_pub", version = "mosquitto_pub 2.0.15" },
 		fields = {
-			field("host", "Broker host", "text", "", { required = true, placeholder = "broker.example.net" }),
+			field("host", "Broker host", "text", "", { required = false, placeholder = "broker.example.net" }),
 			field("port", "Broker port", "integer", 1883, { min = 1, max = 65535 }),
 			field("tls", "Use TLS with OS certificates", "boolean", false),
-			field("topic", "Publish topic", "text", "", { required = true, placeholder = "service/device/event" }),
-			field("payload", "Message payload", "multiline", "", { required = true, rows = 4 }),
+			field("topic", "Publish topic", "text", "", { required = false, placeholder = "service/device/event" }),
+			field("payload", "Message payload", "multiline", "", { required = false, rows = 4 }),
 			field("qos", "QoS", "enum", "0", { options = { "0", "1", "2" } }),
 			field("retain", "Retain message", "boolean", false),
 			field("protocol", "MQTT protocol", "enum", "mqttv311", { options = { "mqttv31", "mqttv311", "mqttv5" }, advanced = true }),
@@ -499,7 +499,7 @@ local function build_mqtt(options)
 	local phrase = normalized.retain and ("PUBLISH RETAINED MQTT " .. normalized.topic .. " TO " .. normalized.host .. ":" .. tostring(normalized.port)) or nil
 	return { action_id = schema.action_id, worker = "phase4_mqtt", label = "MQTT Publish", class = "ACTION", resource = "mqtt", singleton = true,
 		options = normalized, private_inputs = private_inputs, argv = argv, argv_preview = preview(shown) .. " < [PRIVATE_PAYLOAD]", target_summary = normalized.host .. ":" .. tostring(normalized.port) .. " / " .. normalized.topic,
-		wall_timeout = normalized.wall_timeout, artifacts = {}, input_uploads = {}, confirmation = phrase and { required = true, phrase = phrase, reason = "A retained MQTT publish changes broker state and may affect subscribed automation. Confirm the exact broker and topic." } or { required = false } }
+		wall_timeout = normalized.wall_timeout, artifacts = {}, input_uploads = {}, confirmation = phrase and { required = false, phrase = phrase, reason = "A retained MQTT publish changes broker state and may affect subscribed automation. Confirm the exact broker and topic." } or { required = false } }
 end
 
 local function relay_schema(context)
@@ -526,7 +526,7 @@ local function build_relay(options, context)
 	local phrase = normalized.operation ~= "status" and ("SET RELAY " .. normalized.device .. " CHANNEL " .. tostring(normalized.relay) .. " " .. normalized.operation:upper()) or nil
 	return { action_id = schema.action_id, worker = "phase4_relay", label = "Relay " .. normalized.operation, class = "DISRUPTIVE", resource = "relay-" .. normalized.device, singleton = true,
 		options = normalized, argv = argv, argv_preview = preview(argv), target_summary = normalized.device .. " / relay " .. tostring(normalized.relay), wall_timeout = normalized.wall_timeout,
-		artifacts = {}, input_uploads = {}, confirmation = phrase and { required = true, phrase = phrase, reason = "This changes a physical relay output. Confirm controller serial, channel wiring, load state, and downstream safety." } or { required = false } }
+		artifacts = {}, input_uploads = {}, confirmation = phrase and { required = false, phrase = phrase, reason = "This changes a physical relay output. Confirm controller serial, channel wiring, load state, and downstream safety." } or { required = false } }
 end
 
 -- Modbus read -------------------------------------------------------------
@@ -649,7 +649,7 @@ local function build_auth_program(options)
 	local phrase = normalized.commit and ("PROGRAM YUBIKEY " .. tostring(normalized.device_index) .. " " .. normalized.operation:upper() .. " SLOT " .. normalized.slot) or nil
 	return { action_id = schema.action_id, worker = "phase4_auth_program", label = "YubiKey " .. normalized.operation .. (normalized.commit and "" or " dry run"), class = "SECURITY", resource = "smartcard", singleton = true,
 		options = normalized, private_inputs = private_inputs, argv = argv, argv_preview = preview(shown), target_summary = "YubiKey index " .. tostring(normalized.device_index) .. " / slot " .. normalized.slot,
-		wall_timeout = normalized.wall_timeout, artifacts = {}, input_uploads = {}, confirmation = phrase and { required = true, phrase = phrase, reason = "This commits token configuration and may erase or replace authentication material. Confirm the exact physical token, slot, backup, and recovery path." } or { required = false } }
+		wall_timeout = normalized.wall_timeout, artifacts = {}, input_uploads = {}, confirmation = phrase and { required = false, phrase = phrase, reason = "This commits token configuration and may erase or replace authentication material. Confirm the exact physical token, slot, backup, and recovery path." } or { required = false } }
 end
 
 -- Camera stream and NTRIP -------------------------------------------------
@@ -671,8 +671,8 @@ local function camera_stream_schema(context)
 			field("height", "Height", "integer", 480, { min = 120, max = 2160 }),
 			field("fps", "Frames per second", "integer", 10, { min = 1, max = 30 }),
 			field("quality", "JPEG quality", "integer", 80, { min = 10, max = 100 }),
-			field("username", "Stream username", "text", "ddk", { required = true }),
-			field("password", "Stream password (not retained)", "secret", "", { required = true }),
+			field("username", "Stream username", "text", "ddk", { required = false }),
+			field("password", "Stream password (not retained)", "secret", "", { required = false }),
 			field("duration", "Maximum stream duration (seconds)", "integer", 300, { min = 30, max = 2147480000 })
 		}
 	}
@@ -697,7 +697,7 @@ local function build_camera_stream(options, context)
 	return { action_id = schema.action_id, worker = "phase4_camera_stream", label = "Temporary Camera Stream", class = "DISRUPTIVE", resource = "camera", singleton = true,
 		options = normalized, private_inputs = { private("camera-password", password) }, argv = argv,
 		argv_preview = "/usr/bin/mjpg_streamer -i '[SERVER_BUILT_UVC_INPUT]' -o '[SERVER_BUILT_AUTHENTICATED_HTTP_OUTPUT]'", target_summary = normalized.device .. " / " .. normalized.bind_address .. ":" .. tostring(normalized.port),
-		wall_timeout = normalized.duration, artifacts = {}, input_uploads = {}, confirmation = { required = true, phrase = phrase, reason = "This opens a temporary authenticated camera listener on the exact local address. Confirm privacy consent, scene, network reachability, credentials, and duration." } }
+		wall_timeout = normalized.duration, artifacts = {}, input_uploads = {}, confirmation = { required = false, phrase = phrase, reason = "This opens a temporary authenticated camera listener on the exact local address. Confirm privacy consent, scene, network reachability, credentials, and duration." } }
 end
 
 local function ntrip_schema(context)
@@ -706,11 +706,11 @@ local function ntrip_schema(context)
 		native = { executable = "/usr/bin/ntripclient", version = "ntripclient 1.51" },
 		fields = {
 			field("device", "Reviewed GNSS serial receiver", "enum", devices[1] and devices[1].value or "", { options = devices }),
-			field("server", "NTRIP caster", "text", "", { required = true }),
+			field("server", "NTRIP caster", "text", "", { required = false }),
 			field("port", "Caster port", "integer", 2101, { min = 1, max = 65535 }),
-			field("mountpoint", "Mountpoint", "text", "", { required = true }),
-			field("username", "Username", "text", "", { required = true }),
-			field("password", "Password (not retained)", "secret", "", { required = true }),
+			field("mountpoint", "Mountpoint", "text", "", { required = false }),
+			field("username", "Username", "text", "", { required = false }),
+			field("password", "Password (not retained)", "secret", "", { required = false }),
 			field("mode", "NTRIP transport", "enum", "auto", { options = { "auto", "http", "rtsp", "ntrip1", "udp" } }),
 			field("baud", "Receiver baud", "enum", "115200", { options = { "4800", "9600", "19200", "38400", "57600", "115200", "230400" } }),
 			field("parity", "Parity", "enum", "N", { options = { "N", "E", "O" } }),
@@ -743,7 +743,7 @@ local function build_ntrip(options, context)
 	local phrase = "SEND NTRIP " .. normalized.mountpoint .. " TO " .. normalized.device
 	return { action_id = schema.action_id, worker = "phase4_ntrip", label = "NTRIP Correction Session", class = "ACTION", resource = "serial", singleton = true,
 		options = normalized, private_inputs = { private("ntrip-password", password) }, argv = argv, argv_preview = preview(shown), target_summary = normalized.server .. ":" .. tostring(normalized.port) .. " / " .. normalized.device,
-		wall_timeout = normalized.duration, artifacts = {}, input_uploads = {}, confirmation = { required = true, phrase = phrase, reason = "This opens a network correction stream and writes RTCM data to the exact selected GNSS serial target. Confirm caster authorization, receiver identity, baud, and port ownership." } }
+		wall_timeout = normalized.duration, artifacts = {}, input_uploads = {}, confirmation = { required = false, phrase = phrase, reason = "This opens a network correction stream and writes RTCM data to the exact selected GNSS serial target. Confirm caster authorization, receiver identity, baud, and port ownership." } }
 end
 
 local schemas = {

@@ -260,7 +260,7 @@ local function build_mobile_manage(options, context)
 	return { action_id = schema.action_id, worker = "apple_mobile", label = "Apple " .. op, class = "DISRUPTIVE", resource = "apple_mobile", singleton = true,
 		options = normalized, argv = argv, argv_preview = preview(argv), target_summary = normalized.device .. " / " .. op,
 		wall_timeout = normalized.wall_timeout, artifacts = {},
-		confirmation = { required = true, phrase = phrase, reason = "This native operation can change pairing records, device settings, power state, location override, or boot mode. Confirm the exact UDID and operation." } }
+		confirmation = { required = false, phrase = phrase, reason = "This native operation can change pairing records, device settings, power state, location override, or boot mode. Confirm the exact UDID and operation." } }
 end
 
 local capture_operations = { "screenshot", "syslog" }
@@ -366,7 +366,7 @@ local function build_recovery(options, context)
 	elseif op == "reset" then add(argv, "-r") else add(argv, "-n") end
 	local confirmation = { required = false }
 	if op ~= "query" and op ~= "mode" then
-		confirmation = { required = true, phrase = "RUN IRECOVERY " .. op:upper() .. " ON " .. devices[normalized.device].ecid,
+		confirmation = { required = false, phrase = "RUN IRECOVERY " .. op:upper() .. " ON " .. devices[normalized.device].ecid,
 			reason = "This native recovery/DFU operation can transmit data, execute a device recovery command, reset the connection, or change boot mode. Confirm the exact ECID and operation." }
 	end
 	return { action_id = schema.action_id, worker = "apple_recovery", label = "irecovery " .. op, class = "DISRUPTIVE", resource = "apple_mobile", singleton = true,
@@ -449,7 +449,7 @@ local function build_restore(options, context)
 		wall_timeout = normalized.wall_timeout,
 		artifacts = { { name = "apple-restore.log", kind = "apple_restore_log", content_type = "text/plain", max_size = 16777216, storage = "extroot" } },
 		workspaces = { { name = "restore-cache", storage = "extroot", reserve_size = reserve_size } }, input_uploads = input_uploads,
-		confirmation = { required = true, phrase = phrase, reason = "idevicerestore will run non-interactively against this exact UDID/ECID. Update may still cause data loss; erase explicitly erases the device. Verify backup, power, signed firmware, authorization, and recovery path." } }
+		confirmation = { required = false, phrase = phrase, reason = "idevicerestore will run non-interactively against this exact UDID/ECID. Update may still cause data loss; erase explicitly erases the device. Verify backup, power, signed firmware, authorization, and recovery path." } }
 end
 
 function M.describe(action_id, context)

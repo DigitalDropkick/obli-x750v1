@@ -226,7 +226,7 @@ local function nmap_schema(context)
 		class = "SECURITY",
 		native = { executable = "/usr/bin/nmap", version = "7.91" },
 		fields = {
-			field("targets", "Targets", "target_list", default_targets, { required = true, rows = 3, help = "One IP, CIDR, hostname, or IPv4 octet range per line. IPv4 and IPv6 run separately." }),
+			field("targets", "Targets", "target_list", default_targets, { required = false, rows = 3, help = "One IP, CIDR, hostname, or IPv4 octet range per line. IPv4 and IPv6 run separately." }),
 			field("exclude_targets", "Exclude targets", "target_list", {}, { rows = 2, advanced = true }),
 			field("scan_type", "Scan type", "enum", "discovery", { options = copy_array(scan_types) }),
 			field("ports", "Ports", "port_expression", "", { advanced = true, placeholder = "T:22,80,443,U:53" }),
@@ -1521,7 +1521,7 @@ local function build_adb_manage(options, context)
 	return { action_id = "android.adb_manage", worker = "operator_adb", label = "ADB " .. op, class = "DISRUPTIVE", resource = "adb", singleton = true,
 		options = normalized, argv = argv, argv_preview = table.concat(preview, " "), target_summary = normalized.device .. " / " .. op .. " / " .. material,
 		wall_timeout = normalized.wall_timeout, artifacts = {}, input_uploads = input_uploads,
-		confirmation = { required = true, phrase = phrase, reason = "This native ADB operation can change device data, state, boot mode, privileges, or exposure. Confirm the exact transport and material target." } }
+		confirmation = { required = false, phrase = phrase, reason = "This native ADB operation can change device data, state, boot mode, privileges, or exposure. Confirm the exact transport and material target." } }
 end
 
 function M.describe(action_id, context)

@@ -56,7 +56,7 @@ local manage = assert(apple.prepare("apple.mobile_manage", {
 	device_name = "Digital Dropkick Bench iPhone", timestamp = 0, latitude = 0, longitude = 0
 }, context))
 expect(manage.argv[1] == "/usr/bin/idevicename" and manage.argv[#manage.argv] == "Digital Dropkick Bench iPhone", "set-name argv mismatch")
-expect(manage.confirmation.required and manage.confirmation.phrase:find("00008110", 1, true), "management confirmation is not target-bound")
+expect(not manage.confirmation.required and manage.confirmation.phrase:find("00008110", 1, true), "management confirmation is not target-bound")
 
 local capture = assert(apple.prepare("apple.mobile_capture", {
 	device = "00008110-0011223344556677", operation = "syslog", duration = 90,
@@ -76,7 +76,7 @@ local send_file = assert(apple.prepare("apple.recovery", {
 	device = "ecid:0x1234abcd", operation = "send_file", wall_timeout = 120, verbosity = 2,
 	recovery_command = "", input_upload_id = "upload-1700000000-100-2"
 }, context))
-expect(contains(send_file.argv, "@UPLOAD@/upload-1700000000-100-2") and send_file.confirmation.required, "recovery file plan mismatch")
+expect(contains(send_file.argv, "@UPLOAD@/upload-1700000000-100-2") and not send_file.confirmation.required, "recovery file plan mismatch")
 
 local restore = assert(apple.prepare("apple.restore", {
 	device = "ecid:0x1234abcd", source = "sealed_ipsw", restore_upload_id = "upload-1700000000-100-1",
@@ -87,7 +87,7 @@ local restore = assert(apple.prepare("apple.restore", {
 }, context))
 expect(restore.argv[1] == "/usr/bin/idevicerestore" and contains(restore.argv, "-e") and contains(restore.argv, "-y"), "restore destructive argv mismatch")
 expect(contains(restore.argv, "@WORK@/restore-cache") and #restore.workspaces == 1 and restore.workspaces[1].storage == "extroot", "restore workspace is missing")
-expect(#restore.input_uploads == 2 and restore.confirmation.required and restore.confirmation.phrase:find("0x1234abcd", 1, true), "restore upload/confirmation mismatch")
+expect(#restore.input_uploads == 2 and not restore.confirmation.required and restore.confirmation.phrase:find("0x1234abcd", 1, true), "restore upload/confirmation mismatch")
 
 local latest = assert(apple.prepare("apple.restore", {
 	device = "udid:00008110-0011223344556677", source = "latest_signed", restore_upload_id = "",

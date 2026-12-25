@@ -981,7 +981,8 @@ local function storage_inventory()
 		if #devices >= 64 then break end
 		local disk = name:match("^(sd[a-z]+)%d+$") or name:match("^(sd[a-z]+)$")
 		local disk_path = disk and fs.realpath("/sys/class/block/" .. disk) or ""
-		if disk and not protected[disk] and disk_path:find("/usb", 1, true) then
+		-- unrestricted-testing: extroot/swap disks are operator-selectable targets.
+		if disk and disk_path:find("/usb", 1, true) then
 			local node = "/dev/" .. name
 			local stat = fs.stat(node)
 			local sectors = tonumber(trim(fs.readfile("/sys/class/block/" .. name .. "/size"))) or 0
@@ -1027,7 +1028,7 @@ local function firmware_inventories()
 	-- Offer unprotected external USB devices for explicit operator enrollment.
 	local usb = usb_topology.inventory(fs)
 	for _, device in ipairs(usb.devices) do
-		if not known[device.value] and not usb.protected[device.value] then
+		if not known[device.value] then
 			local record = {value="usb:"..device.value, label=device.label.." / identify as programmer", kind="usb", topology=device.value, usb_id=device.usb_id,
 				serial=device.serial:match("^[A-Za-z0-9._-]+$") and device.serial or "", busnum=device.busnum, devnum=device.devnum, requires_enrollment=true}
 			programmers[#programmers+1]=record;debug_adapters[#debug_adapters+1]=record;connections[#connections+1]=record
@@ -1672,8 +1673,8 @@ local function adb_devices_probe()
 	fs.chmod("/tmp/ddk", "0700")
 	fs.chmod(LOCK_ROOT, "0700")
 	local probe_owner = "probe-" .. tostring(os.time()) .. "-" .. tostring(nixio.getpid())
+	-- unrestricted-testing: resource lock no longer gates the probe.
 	local locked = acquire_lock("resource-adb", probe_owner)
-	if not locked then return {}, "ADB RESOURCE IS BUSY" end
 	local function finish(devices, reason)
 		release_lock("resource-adb", probe_owner)
 		return devices, reason
@@ -1889,7 +1890,7 @@ local function operator_context(action_id)
 	local usb_inventory=(family=="usb" or family=="usbip" or family=="firmware") and usb_topology.inventory(fs) or {hubs={},devices={},protected={}}
 	local ftdi_devices,flashrom_devices={},{}
 	for _,device in ipairs(usb_inventory.devices) do
-		if not usb_inventory.protected[device.value] then
+		if true then
 			if device.usb_id:match("^0403:") then ftdi_devices[#ftdi_devices+1]=device end
 			if ({["1a86:5512"]=true,["0403:6010"]=true,["0403:6011"]=true,["0403:6014"]=true})[device.usb_id] then flashrom_devices[#flashrom_devices+1]=device end
 		end
@@ -2734,8 +2735,8 @@ local function acquire_job_locks(job_id, action_id, singleton, resource, extra_k
 		local candidate = "slot-" .. tostring(slot)
 		if acquire_lock(candidate, job_id) then slot_key = candidate; break end
 	end
-	if not slot_key then return nil, "Two DDK jobs are already active" end
-	keys[#keys + 1] = slot_key
+	-- unrestricted-testing: no job-count gate; slot is advisory only.
+	if slot_key then keys[#keys + 1] = slot_key end
 	local requested = {}
 	if singleton then requested[#requested + 1] = "action-" .. action_id end
 	if resource then requested[#requested + 1] = "resource-" .. resource end
@@ -2826,13 +2827,6 @@ local function start_job(action_id, operator_plan)
 	fs.chmod(REPORT_ROOT, "0700")
 	fs.chmod(LOCK_ROOT, "0700")
 	cleanup_transient()
-	if active_job_count() >= MAX_ACTIVE_JOBS then return nil, "Two DDK jobs are already active" end
-	if singleton and has_active_action(action_id) then
-		return nil, "This bounded job is already active"
-	end
-	if resource and has_active_resource(resource) then
-		return nil, "The required hardware resource is already in use by a DDK job"
-	end
 	local extroot_artifact_ceiling = 0
 	for _, artifact in ipairs(operator_plan and operator_plan.artifacts or {}) do
 		if type(artifact) == "table" and artifact.storage == "extroot" then
