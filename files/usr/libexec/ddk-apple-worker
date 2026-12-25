@@ -40,6 +40,7 @@ stop_pid() {
 	wait "$stop_value" 2>/dev/null || true
 }
 
+# shellcheck disable=SC2329  # invoked via trap or indirectly
 cleanup_workspace() {
 	case "$restore_workspace" in /overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/workspace-restore-cache)
 		[ ! -e "$restore_workspace" ] || rm -rf -- "$restore_workspace"
@@ -48,18 +49,21 @@ cleanup_workspace() {
 	restore_workspace=""
 }
 
+# shellcheck disable=SC2329  # invoked via trap or indirectly
 cleanup_usbmuxd() {
 	[ -n "$usbmuxd_pid" ] || return 0
 	stop_pid "$usbmuxd_pid"
 	usbmuxd_pid=""
 }
 
+# shellcheck disable=SC2329  # invoked via trap or indirectly
 cleanup_partial_artifacts() {
 	# Keep recoverable output after cancellation or failure. Only explicit job
 	# deletion discards results; authentication and size/type checks still apply.
 	return 0
 }
 
+# shellcheck disable=SC2329  # invoked via trap or indirectly
 release_locks() {
 	cleanup_usbmuxd
 	cleanup_workspace
@@ -77,6 +81,7 @@ release_locks() {
 	done < "$job_dir/lock-keys"
 }
 
+# shellcheck disable=SC2329  # invoked via trap or indirectly
 stop_job() {
 	trap - HUP INT TERM
 	[ -z "$native_pid" ] || stop_pid "$native_pid"

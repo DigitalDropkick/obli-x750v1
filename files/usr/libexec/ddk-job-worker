@@ -37,12 +37,14 @@ restore_tty_device=""
 restore_tty_state=""
 adb_server_owned=0
 
+# shellcheck disable=SC2329  # invoked via trap or indirectly
 cleanup_adb_server() {
 	[ "$adb_server_owned" -eq 1 ] || return 0
 	/usr/bin/timeout 10 /usr/bin/adb -P 5038 kill-server >/dev/null 2>&1 || true
 	adb_server_owned=0
 }
 
+# shellcheck disable=SC2329  # invoked via trap or indirectly
 cleanup_adb_artifacts() {
 	# Completed and partial native outputs belong to the operator. Explicit job
 	# deletion handles their removal; secret inputs are cleaned separately.
@@ -58,6 +60,7 @@ restore_tty() {
 	restore_tty_state=""
 }
 
+# shellcheck disable=SC2329  # invoked via trap or indirectly
 release_locks() {
 	cleanup_adb_server
 	restore_tty
@@ -72,6 +75,7 @@ release_locks() {
 	done < "$job_dir/lock-keys"
 }
 
+# shellcheck disable=SC2329  # invoked via trap or indirectly
 stop_job() {
 	# Invoked asynchronously by the signal trap.
 	# shellcheck disable=SC2317
