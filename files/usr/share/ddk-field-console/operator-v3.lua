@@ -676,12 +676,20 @@ define("firmware.flashrom","SPI flash read, write, and verify","DISRUPTIVE",{"/u
 	return a
 end)
 
-define("wireless.file_analysis","Wireless capture analysis","SECURITY",{"/usr/bin/aircrack-ng","/usr/bin/airdecap-ng"},common({
+define("wireless.file_analysis","Wireless capture analysis","SECURITY",{"/usr/bin/aircrack-ng","/usr/bin/airdecap-ng","/usr/libexec/ddk-wireless-decrypt"},common({
 	live("input","Wireless PCAP file","uploads"),choice("operation","Operation",{"inspect","wep_recovery","wpa_wordlist","decrypt"}),
 	text("bssid","Access point MAC (optional)","","optional_mac"),text("ssid","Network name", "","ssid"),
 	optional_live("wordlist","Wordlist file","uploads"),choice("key_type","Decryption key",{"wpa_passphrase","wpa_pmk","wep"}),
 	field("key","Decryption key","secret",""),field("keep_header","Keep 802.11 headers","boolean",true),integer("capture_mib","Decrypted output budget (MiB)",512,1,8192)
 }),function(o,c,p)
+	if o.operation=="decrypt" and o.key=="" then
+		assert(o.wordlist~="","Provide a decryption key or a wordlist to recover it")
+		p.resource="wireless-decrypt-"..o.input
+		local a={"/usr/libexec/ddk-wireless-decrypt",p.upload(o.input),p.upload(o.wordlist),o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@","-"}
+		p.artifacts={artifact("decrypted.pcap",o.capture_mib*1048576,"pcap")}
+		p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
+		return a
+	end
 	if o.operation=="decrypt" then
 		assert(o.key~="","Provide the capture decryption key")
 		if o.key_type=="wpa_passphrase" then assert(#o.key>=8 and #o.key<=63 and o.ssid~="","WPA needs an SSID and an 8-63 byte passphrase")

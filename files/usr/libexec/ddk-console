@@ -3407,6 +3407,61 @@ elseif verb == "job" and arg[2] == "delete" and #arg == 3 then
 	respond(true, state)
 elseif verb == "report" and arg[2] == "list" and #arg == 2 then
 	respond(true, list_reports())
+elseif verb == "capture" and arg[2] == "view" and #arg == 3 then
+	if not valid_job_id(arg[3]) then respond(false, nil, "Invalid DDK job ID", "INVALID_JOB_ID") end
+	local path = ARTIFACT_ROOT .. "/" .. arg[3] .. "/wireless.pcap"
+	if not fs.lstat(path) then path = JOB_ROOT .. "/" .. arg[3] .. "/wireless.pcap" end
+	local handle = io.open(path, "rb")
+	if not handle then respond(false, nil, "Capture file not found", "CAPTURE_NOT_FOUND") end
+	local head = handle:read(24)
+	if not head or #head < 24 then handle:close(); respond(false, nil, "Capture is empty", "CAPTURE_EMPTY") end
+	local big = head:sub(1, 4) == "\161\178\195\212" or head:sub(1, 4) == "\161\178\60\77"
+	local function u32(str, i)
+		if big then return string.byte(str, i) * 16777216 + string.byte(str, i + 1) * 65536 + string.byte(str, i + 2) * 256 + string.byte(str, i + 3) end
+		return string.byte(str, i) + string.byte(str, i + 1) * 256 + string.byte(str, i + 2) * 65536 + string.byte(str, i + 3) * 16777216
+	end
+	local frames, beacons, probes, deauth, eapol, data = 0, 0, 0, 0, 0, 0
+	local ssids, seen = {}, {}
+	while frames < 50000 do
+		local rh = handle:read(16)
+		if not rh or #rh < 16 then break end
+		local incl = u32(rh, 9)
+		if not incl or incl < 8 or incl > 65535 then break end
+		local pkt = handle:read(incl)
+		if not pkt or #pkt < incl then break end
+		frames = frames + 1
+		local rtlen = string.byte(pkt, 3) + string.byte(pkt, 4) * 256
+		if rtlen and rtlen >= 8 and #pkt >= rtlen + 24 then
+			local f = pkt:sub(rtlen + 1)
+			local fc = string.byte(f, 1) + string.byte(f, 2) * 256
+			local ftype = math.floor(fc / 4) % 4
+			local subtype = math.floor(fc / 16) % 16
+			if ftype == 0 and (subtype == 8 or subtype == 5) then
+				beacons = beacons + 1
+				local off = 37
+				while off + 2 <= #f do
+					local id, ln = string.byte(f, off), string.byte(f, off + 1)
+					if id == 0 and ln > 0 and off + 2 + ln <= #f then
+						local name = f:sub(off + 2, off + 1 + ln)
+						local bssid = string.format("%02x:%02x:%02x:%02x:%02x:%02x", string.byte(f, 17), string.byte(f, 18), string.byte(f, 19), string.byte(f, 20), string.byte(f, 21), string.byte(f, 22))
+						if not seen[bssid .. name] then seen[bssid .. name] = true; ssids[#ssids + 1] = { bssid = bssid, ssid = name } end
+						break
+					end
+					off = off + 2 + ln
+				end
+			elseif ftype == 0 and subtype == 4 then
+				probes = probes + 1
+			elseif ftype == 0 and subtype == 12 then
+				deauth = deauth + 1
+			elseif ftype == 2 then
+				data = data + 1
+				local hdr = (subtype % 16 >= 8) and 26 or 24
+				if #f >= hdr + 8 and f:sub(hdr + 1, hdr + 8) == "\170\170\3\0\0\0\136\142" then eapol = eapol + 1 end
+			end
+		end
+	end
+	handle:close()
+	respond(true, { job = arg[3], frames = frames, beacons = beacons, probes = probes, deauth = deauth, eapol = eapol, data = data, ssids = ssids })
 elseif verb == "capture" and arg[2] == "clients" and #arg == 3 then
 	if not valid_job_id(arg[3]) then respond(false, nil, "Invalid DDK job ID", "INVALID_JOB_ID") end
 	local path = ARTIFACT_ROOT .. "/" .. arg[3] .. "/wireless.pcap"

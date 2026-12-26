@@ -1,0 +1,34 @@
+#!/bin/sh
+# Decrypt a capture. If no key is given, recover it with the wordlist first.
+# Usage: ddk-wireless-decrypt INPUT WORDLIST|- BSSID SSID ARTIFACT_DIR KEY|-
+set -eu
+input="$1"
+wordlist="$2"
+bssid="$3"
+ssid="$4"
+artifact="$5"
+key="$6"
+[ "$bssid" = "@EMPTY@" ] && bssid=""
+[ "$ssid" = "@EMPTY@" ] && ssid=""
+[ "$key" = "-" ] && key=""
+
+if [ -z "$key" ]; then
+	if [ "$wordlist" = "-" ] || [ -z "$wordlist" ]; then
+		printf 'No key and no wordlist given; provide a wordlist to recover the password.\n'
+		exit 1
+	fi
+	out="$(aircrack-ng -w "$wordlist" ${bssid:+-b "$bssid"} "$input" 2>&1 || true)"
+	printf '%s\n' "$out" | tail -n 15
+	key="$(printf '%s\n' "$out" | sed -n 's/.*KEY FOUND! \[ \(.*\) \].*/\1/p' | head -n 1)"
+	if [ -z "$key" ]; then
+		printf 'No password found with this wordlist; the capture is kept for export.\n'
+		exit 0
+	fi
+	printf 'PASSWORD: %s\n' "$key"
+fi
+
+if airdecap-ng -p "$key" ${ssid:+-e "$ssid"} -o "$artifact/decrypted.pcap" "$input" 2>&1; then
+	printf 'Decrypted capture: %s\n' "$artifact/decrypted.pcap"
+else
+	printf 'Decryption failed; the capture is kept for export.\n'
+fi

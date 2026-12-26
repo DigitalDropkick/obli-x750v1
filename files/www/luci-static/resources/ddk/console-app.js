@@ -1526,6 +1526,7 @@
 			var log = h('pre', { class: 'ddk-job-output' }, '');
 			var steps = h('div', {});
 			var state = { captureJob: null, client: '', clients: [] };
+			var etaLine = h('p', { class: 'ddk-muted' }, '');
 			function say(line) { log.textContent += (log.textContent ? '\n' : '') + line; log.scrollTop = log.scrollHeight; }
 			var phyPromise = exec(['action', 'describe', 'wireless.monitor']).then(function (s) {
 				var f = (s.fields || []).filter(function (x) { return x.name === 'phy'; })[0];
@@ -1536,6 +1537,8 @@
 					var st = await exec(['job', 'status', id]);
 					var out = jobOutput(st);
 					if (out) log.textContent = out;
+					var eta = (st.stdout || '').match(/Time left:\s*([^\n]+)/);
+					etaLine.textContent = eta ? 'Estimated time remaining: ' + eta[1].trim() : '';
 					if (TERMINAL_JOB.indexOf(st.status) >= 0) { if (onDone) onDone(st); return; }
 					setTimeout(function () { pollJob(id, onDone); }, 2000);
 				} catch (e) { setTimeout(function () { pollJob(id, onDone); }, 3000); }
@@ -1611,6 +1614,15 @@
 								var st = await exec(['job', 'status', state.captureJob]);
 								(st.artifacts || []).forEach(function (a) { if (a.name === 'wireless.pcap') downloadOperatorArtifact(st, a); });
 							} catch (e) { say('Download failed: ' + e.message); }
+						}),
+						button('Show capture contents', 'ddk-button', async function () {
+							if (!state.captureJob) { say('No capture yet.'); return; }
+							try {
+								var v = await exec(['capture', 'view', state.captureJob]);
+								var lines = ['Frames: ' + v.frames + ' · beacons ' + v.beacons + ' · probes ' + v.probes + ' · deauth ' + v.deauth + ' · EAPOL ' + v.eapol + ' · data ' + v.data];
+								(v.ssids || []).slice(0, 10).forEach(function (x) { lines.push('SSID ' + x.ssid + ' (' + x.bssid + ')'); });
+								say(lines.join('\n'));
+							} catch (e) { say('Capture view failed: ' + e.message); }
 						})
 					)
 				);
@@ -1619,7 +1631,7 @@
 			draw();
 			view(h('div', {},
 				h('p', { class: 'ddk-muted' }, (c.essid || '(hidden SSID)') + ' · ' + c.bssid + (c.vendor ? ' (' + c.vendor + ')' : '') + ' · ch ' + c.channel + ' · ' + c.rssi + ' dBm'),
-				steps, log,
+				steps, etaLine, log,
 				button('← Back to AP list', 'ddk-button-secondary', function () { renderList(); })));
 		}
 		renderList();
