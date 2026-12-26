@@ -295,7 +295,7 @@ define("wireless.deauth","Deauthenticate a client","DISRUPTIVE",{"/usr/sbin/aire
 	end
 	p.hardware="monitor";p.resource="wireless-deauth-"..o.phy;p.window=true;p.monitor=true
 	p.confirm="DEAUTH "..(broadcast and "ALL CLIENTS" or client).." FROM "..ap.." ON "..o.phy
-	local a={"/usr/sbin/aireplay-ng","--deauth",tostring(o.count),"-a",ap}
+	local a={"/usr/sbin/aireplay-ng","--deauth",tostring(o.count),"-a",ap,"--ignore-negative-one"}
 	if not broadcast then add(a,"-c",client) end
 	add(a,"@MONITOR@")
 	return a

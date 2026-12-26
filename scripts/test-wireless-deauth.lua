@@ -5,6 +5,8 @@ local p,e=plan({phy="phy0",channel=0,ap="38:94:ed:eb:59:82",client="00:00:00:00:
 assert(p,e)
 assert(p.argv[1]=="/usr/sbin/aireplay-ng" and p.argv[2]=="--deauth" and p.argv[3]=="10")
 assert(p.argv[4]=="-a" and p.argv[5]=="38:94:ed:eb:59:82")
+local has_ignore=false;for _,v in ipairs(p.argv) do if v=="--ignore-negative-one" then has_ignore=true end end
+assert(has_ignore,"monitor interface channel is unknown; --ignore-negative-one is required")
 local has_c=false;for _,v in ipairs(p.argv) do if v=="-c" then has_c=true end end
 assert(not has_c,"broadcast deauth must not pass -c")
 assert(p.argv[#p.argv]=="@MONITOR@")
