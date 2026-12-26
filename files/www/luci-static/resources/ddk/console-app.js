@@ -1346,6 +1346,127 @@
 				if (best) radarCellDialog(best);
 			});
 	}
+	function sleep(ms) {
+		return new Promise(function (resolve) {
+			setTimeout(resolve, ms);
+		});
+	}
+	var TERMINAL_JOB = ['complete', 'failed', 'stopped', 'timed_out', 'aborted'];
+	async function wifiHandshakeFlow(bssid, name) {
+		var log = h('pre', { class: 'ddk-job-output' }, ''),
+			files = h('div', { class: 'ddk-action-row' }),
+			statusLine = h('p', { class: 'ddk-muted' }, 'Preparing…'),
+			body = h(
+				'div',
+				{},
+				h(
+					'p',
+					{ class: 'ddk-muted' },
+					'Listening on the radio and deauthenticating the clients of ' +
+						(name || bssid) +
+						'. The capture stops automatically when the deauth finishes.'
+				),
+				statusLine,
+				log,
+				files
+			);
+		showModal('Wi-Fi handshake capture', body);
+		function say(line) {
+			log.textContent += (log.textContent ? '\n' : '') + line;
+			log.scrollTop = log.scrollHeight;
+		}
+		try {
+			var schema = await exec(['action', 'describe', 'wireless.monitor']);
+			var phyField = (schema.fields || []).filter(function (f) {
+				return f.name === 'phy';
+			})[0];
+			var phy = phyField && phyField.options && phyField.options[0] && phyField.options[0].value;
+			if (!phy) throw new Error('No wireless radio is available.');
+			say('Radio: ' + phy);
+			var mon = await exec([
+				'action',
+				'prepare',
+				'wireless.monitor',
+				structuredEnvelope({ phy: phy, channel: 0, duration: 0, packet_count: 0, snaplen: 0, filter: '' })
+			]);
+			var capJob = await exec(['job', 'start', mon.prepared_id]);
+			say('Capture job started: ' + capJob.id);
+			var de = await exec([
+				'action',
+				'prepare',
+				'wireless.deauth',
+				structuredEnvelope({ phy: phy, channel: 0, ap: bssid, client: '00:00:00:00:00:00', count: 10 })
+			]);
+			var deJob = await exec(['job', 'start', de.prepared_id]);
+			say('Deauth job started: ' + deJob.id);
+			var deadline = Date.now() + 90000,
+				lastDe = '',
+				lastCap = '';
+			while (Date.now() < deadline) {
+				await sleep(2000);
+				var d = await exec(['job', 'status', deJob.id]);
+				if (d.status !== lastDe) {
+					lastDe = d.status;
+					say('Deauth: ' + d.status);
+				}
+				if (d.stdout && d.stdout.trim()) say(d.stdout.trim().split('\n').slice(-3).join('\n'));
+				if (d.stderr && d.stderr.trim()) say(d.stderr.trim().split('\n').slice(-3).join('\n'));
+				var c = await exec(['job', 'status', capJob.id]);
+				if (c.status !== lastCap) {
+					lastCap = c.status;
+					say('Capture: ' + c.status);
+				}
+				if (TERMINAL_JOB.indexOf(d.status) >= 0) break;
+			}
+			await exec(['job', 'stop', capJob.id]);
+			var final = await exec(['job', 'status', capJob.id]);
+			for (var i = 0; i < 20 && TERMINAL_JOB.indexOf(final.status) < 0; i++) {
+				await sleep(1000);
+				final = await exec(['job', 'status', capJob.id]);
+			}
+			say('Capture: ' + final.status);
+			statusLine.textContent = 'Capture finished. Download the PCAP and send it to the GPU for decryption.';
+			(final.artifacts || []).forEach(function (a) {
+				files.appendChild(
+					button('Download ' + a.name, 'ddk-button-primary', function () {
+						downloadOperatorArtifact(final, a);
+					})
+				);
+			});
+			files.appendChild(link('Open capture job', 'jobs#' + capJob.id));
+		} catch (error) {
+			say('Error: ' + error.message);
+			statusLine.textContent = error.message;
+		}
+	}
+	function wifiHandshakePrompt() {
+		var input = h('input', {
+			class: 'ddk-input',
+			type: 'text',
+			placeholder: '38:94:ed:eb:59:82',
+			'aria-label': 'Access point BSSID'
+		});
+		var cells = document.getElementById('ddk-radar') && document.getElementById('ddk-radar')._cells;
+		if (cells && cells.length) input.value = cells[0].bssid;
+		var target = h(
+			'div',
+			{},
+			h('p', { class: 'ddk-muted' }, 'Access point BSSID to deauthenticate. Leave the client blank to target all clients.'),
+			input
+		);
+		var modal = showModal('Wi-Fi handshake capture', target, [
+			button('Start', 'ddk-button-primary', function () {
+				var bssid = input.value.trim().toLowerCase();
+				if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(bssid)) {
+					toast('Enter a MAC address like 38:94:ed:eb:59:82');
+					return;
+				}
+				modal.close();
+				wifiHandshakeFlow(bssid, bssid);
+			})
+		]);
+	}
+
 	async function radarCellDialog(cell) {
 		var modules = await capabilities(),
 			byId = {};
@@ -1370,6 +1491,9 @@
 			button('List our connected clients', 'ddk-button', function () {
 				if (byId['wireless.survey'])
 					launchAction(byId['wireless.survey'].action, byId['wireless.survey'].module, { operation: 'stations' });
+			}),
+			button('Capture handshake (deauth + listen)', 'ddk-button ddk-button-primary', function () {
+				wifiHandshakeFlow(cell.bssid, cell.essid || cell.bssid);
 			}),
 			button('Deauthenticate clients of this AP', 'ddk-button', function () {
 				if (byId['wireless.deauth'])
@@ -1599,6 +1723,14 @@
 				'Start a workflow',
 				'A useful starting point. Every native option is still within reach.'
 			),
+			card('Wi-Fi handshake capture', 'DEAUTH + CAPTURE', [
+				h(
+					'p',
+					{ class: 'ddk-muted' },
+					'Listen on the radio, deauthenticate the clients of an access point, and capture the reconnect handshake for GPU decryption.'
+				),
+				button('Start handshake capture', 'ddk-button ddk-button-primary', wifiHandshakePrompt)
+			]),
 			h(
 				'div',
 				{ class: 'ddk-quick-grid' },
