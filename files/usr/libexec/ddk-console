@@ -3407,6 +3407,50 @@ elseif verb == "job" and arg[2] == "delete" and #arg == 3 then
 	respond(true, state)
 elseif verb == "report" and arg[2] == "list" and #arg == 2 then
 	respond(true, list_reports())
+elseif verb == "capture" and arg[2] == "clients" and #arg == 3 then
+	if not valid_job_id(arg[3]) then respond(false, nil, "Invalid DDK job ID", "INVALID_JOB_ID") end
+	local path = ARTIFACT_ROOT .. "/" .. arg[3] .. "/wireless.pcap"
+	if not fs.lstat(path) then path = JOB_ROOT .. "/" .. arg[3] .. "/wireless.pcap" end
+	local handle = io.open(path, "rb")
+	if not handle then respond(false, nil, "Capture file not found", "CAPTURE_NOT_FOUND") end
+	local head = handle:read(24)
+	if not head or #head < 24 then handle:close(); respond(false, nil, "Capture is empty", "CAPTURE_EMPTY") end
+	local big = head:sub(1, 4) == "\161\178\195\212" or head:sub(1, 4) == "\161\178\60\77"
+	local function u32(str, i)
+		if big then return string.byte(str, i) * 16777216 + string.byte(str, i + 1) * 65536 + string.byte(str, i + 2) * 256 + string.byte(str, i + 3) end
+		return string.byte(str, i) + string.byte(str, i + 1) * 256 + string.byte(str, i + 2) * 65536 + string.byte(str, i + 3) * 16777216
+	end
+	local counts, frames = {}, 0
+	while frames < 50000 do
+		local rh = handle:read(16)
+		if not rh or #rh < 16 then break end
+		local incl = u32(rh, 9)
+		if not incl or incl < 8 or incl > 65535 then break end
+		local data = handle:read(incl)
+		if not data or #data < incl then break end
+		frames = frames + 1
+		local rtlen = string.byte(data, 3) + string.byte(data, 4) * 256
+		if rtlen and rtlen >= 8 and #data >= rtlen + 24 then
+			local f = data:sub(rtlen + 1)
+			local function mac(off)
+				return string.format("%02x:%02x:%02x:%02x:%02x:%02x", string.byte(f, off), string.byte(f, off + 1), string.byte(f, off + 2), string.byte(f, off + 3), string.byte(f, off + 4), string.byte(f, off + 5))
+			end
+			for _, m in ipairs({ mac(5), mac(11), mac(17) }) do
+				if m ~= "ff:ff:ff:ff:ff:ff" and m ~= "00:00:00:00:00:00" and (tonumber(m:sub(1, 2), 16) or 0) % 2 == 0 then
+					counts[m] = (counts[m] or 0) + 1
+				end
+			end
+		end
+	end
+	handle:close()
+	local list = {}
+	for m, c in pairs(counts) do list[#list + 1] = { mac = m, frames = c } end
+	table.sort(list, function(a, b) return a.frames > b.frames end)
+	local macs = {}
+	for i = 1, math.min(#list, 40) do macs[i] = list[i].mac end
+	local vendors = oui_lookup(macs)
+	for i = 1, math.min(#list, 40) do list[i].vendor = vendors[i] and vendors[i].vendor or "" end
+	respond(true, { job = arg[3], frames = frames, devices = list })
 elseif verb == "capture" and arg[2] == "info" and #arg == 3 then
 	if not valid_upload_id(arg[3]) then respond(false, nil, "Invalid upload ID", "INVALID_UPLOAD") end
 	local path = UPLOAD_ROOT .. "/" .. arg[3] .. "/sealed.bin"

@@ -1512,7 +1512,7 @@
 		}
 		function renderAp(c) {
 			var log = h('pre', { class: 'ddk-job-output' }, '');
-			var activeJob = null, timer = null;
+			var activeJob = null, timer = null, captureJob = null, clientsBox = h('div', {});
 			function say(line) { log.textContent += (log.textContent ? '\n' : '') + line; log.scrollTop = log.scrollHeight; }
 			async function poll() {
 				if (!activeJob) return;
@@ -1529,6 +1529,7 @@
 					var prep = await exec(['action', 'prepare', actionId, structuredEnvelope(options)]);
 					var job = await exec(['job', 'start', prep.prepared_id]);
 					activeJob = job.id;
+					if (actionId === 'wireless.monitor') captureJob = job.id;
 					say('Started ' + actionId + ' job ' + job.id);
 					poll();
 				} catch (e) { say('Error: ' + e.message); }
@@ -1548,13 +1549,26 @@
 					if (!phy) { say('No radio available'); return; }
 					startAction('wireless.deauth', { phy: phy, channel: 0, ap: c.bssid, client: '00:00:00:00:00:00', count: 10 });
 				}),
+				button('Show clients', 'ddk-button', async function () {
+					if (!captureJob) { say('Start "Listen for clients" first.'); return; }
+					try {
+						var r = await exec(['capture', 'clients', captureJob]);
+						replace(clientsBox, h('p', { class: 'ddk-muted' }, 'Devices seen in the capture (' + r.frames + ' frames):'));
+						(r.devices || []).filter(function (d) { return d.mac !== c.bssid.toLowerCase(); }).slice(0, 20).forEach(function (d) {
+							clientsBox.appendChild(button(d.mac + ' · ' + (d.vendor || 'unknown vendor') + ' · ' + d.frames + ' frames', 'ddk-button-secondary', async function () {
+								var phy = await phyPromise;
+								startAction('wireless.deauth', { phy: phy, channel: 0, ap: c.bssid, client: d.mac, count: 10 });
+							}));
+						});
+					} catch (e) { say('Client list failed: ' + e.message); }
+				}),
 				button('Capture handshake (deauth + listen)', 'ddk-button', function () { wifiHandshakeFlow(c.bssid, c.essid || c.bssid); }),
 				button('Stop job', 'ddk-button-secondary', async function () { if (activeJob) await exec(['job', 'stop', activeJob]); }),
 				button('← Back', 'ddk-button-secondary', function () { renderList(); })
 			);
 			view(h('div', {},
 				h('p', { class: 'ddk-muted' }, (c.essid || '(hidden SSID)') + ' · ' + c.bssid + (c.vendor ? ' (' + c.vendor + ')' : '') + ' · ch ' + c.channel + ' · ' + c.rssi + ' dBm'),
-				controls, log));
+				controls, clientsBox, log));
 		}
 		renderList();
 	}
@@ -2519,6 +2533,11 @@
 		var out =
 			(job.stdout ? '[STDOUT]\n' + job.stdout : '') +
 			(job.stderr ? (job.stdout ? '\n\n' : '') + '[STDERR]\n' + job.stderr : '');
+		if ((job.stdout || '').indexOf('No such BSSID available') >= 0) {
+			out +=
+				'\n\n[HINT] aireplay-ng could not hear this AP: the radio is on a different channel than the AP. ' +
+				'Pick an AP on the radio\'s current channel, or move the radio to the AP channel first.';
+		}
 		if (job.stderr && job.stderr.indexOf('not a regular 802.11') >= 0) {
 			out +=
 				'\n\n[HINT] This file is an Ethernet capture (e.g. br-lan, lo), not 802.11 Wi-Fi. ' +
