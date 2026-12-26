@@ -1352,6 +1352,17 @@
 		});
 	}
 	var TERMINAL_JOB = ['complete', 'failed', 'stopped', 'timed_out', 'aborted'];
+	async function stopRunningMonitor() {
+		try {
+			var jobs = await exec(['job', 'list']);
+			for (var i = 0; i < jobs.length; i++) {
+				var j = jobs[i];
+				if (j.metadata && j.metadata.action_id === 'wireless.monitor' && (j.status === 'running' || j.status === 'queued')) {
+					await exec(['job', 'stop', j.id]);
+				}
+			}
+		} catch (e) {}
+	}
 	async function wifiHandshakeFlow(bssid, name) {
 		var log = h('pre', { class: 'ddk-job-output' }, ''),
 			files = h('div', { class: 'ddk-action-row' }),
@@ -1383,6 +1394,7 @@
 			var phy = phyField && phyField.options && phyField.options[0] && phyField.options[0].value;
 			if (!phy) throw new Error('No wireless radio is available.');
 			say('Radio: ' + phy);
+			await stopRunningMonitor();
 			var mon = await exec([
 				'action',
 				'prepare',
@@ -1542,6 +1554,7 @@
 				button('Listen for clients', 'ddk-button-primary', async function () {
 					var phy = await phyPromise;
 					if (!phy) { say('No radio available'); return; }
+					await stopRunningMonitor();
 					startAction('wireless.monitor', { phy: phy, channel: 0, duration: 0, packet_count: 0, snaplen: 0, filter: '' });
 				}),
 				button('Deauth clients', 'ddk-button', async function () {
