@@ -293,7 +293,7 @@ define("wireless.deauth","Deauthenticate a client","DISRUPTIVE",{"/usr/sbin/aire
 		assert(tonumber(client:sub(1,2),16)%2==0,"Client must be a unicast MAC address")
 		assert(client~=ap,"Client and access point must be different addresses")
 	end
-	p.hardware="monitor";p.resource="wireless-"..o.phy;p.window=true;p.monitor=true
+	p.hardware="monitor";p.resource="wireless-deauth-"..o.phy;p.window=true;p.monitor=true
 	p.confirm="DEAUTH "..(broadcast and "ALL CLIENTS" or client).." FROM "..ap.." ON "..o.phy
 	local a={"/usr/sbin/aireplay-ng","--deauth",tostring(o.count),"-a",ap}
 	if not broadcast then add(a,"-c",client) end
