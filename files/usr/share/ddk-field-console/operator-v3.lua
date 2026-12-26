@@ -691,7 +691,7 @@ define("wireless.file_analysis","Wireless capture analysis","SECURITY",{"/usr/bi
 		local wl=wl_path()
 		assert(wl~="","Provide a decryption key or a wordlist to recover it")
 		p.resource="wireless-decrypt-"..o.input
-		local a={"/usr/libexec/ddk-wireless-decrypt",p.upload(o.input),wl,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@","-"}
+		local a={"/usr/libexec/ddk-wireless-decrypt",p.upload(o.input),wl,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@/decrypted.pcap","-"}
 		p.artifacts={artifact("decrypted.pcap",o.capture_mib*1048576,"pcap")}
 		p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
 		return a
@@ -728,9 +728,9 @@ define("wireless.crack","Crack and decrypt a capture (GPU or local)","SECURITY",
 		local wl="-"
 		if o.wordlist~="" then wl=p.upload(o.wordlist)
 		elseif o.wordlist_name~="" then assert(o.wordlist_name:match("^[A-Za-z0-9_.-]+$"),"Invalid wordlist name");wl="/overlay/ddk-field-console/wordlists/"..o.wordlist_name end
-		a={"/usr/libexec/ddk-wireless-crack",o.job,wl,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@"}
+		a={"/usr/libexec/ddk-wireless-crack",o.job,wl,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@/decrypted.pcap"}
 	else
-		a={"/usr/libexec/ddk-gpu-crack",o.job,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@",o.target}
+		a={"/usr/libexec/ddk-gpu-crack",o.job,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@/decrypted.pcap",o.target}
 	end
 	p.artifacts={artifact("decrypted.pcap",64*1048576,"pcap")}
 	p.artifacts[1].content_type="application/vnd.tcpdump.pcap"

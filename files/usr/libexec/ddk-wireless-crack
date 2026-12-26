@@ -9,6 +9,7 @@ ssid="$4"
 [ "$bssid" = "@EMPTY@" ] && bssid=""
 [ "$ssid" = "@EMPTY@" ] && ssid=""
 artifact="$5"
+case "$artifact" in *.pcap) decrypted="$artifact" ;; *) decrypted="$artifact/decrypted.pcap" ;; esac
 
 capture="/overlay/ddk-field-console/artifacts/$job/wireless.pcap"
 [ -f "$capture" ] || capture="/tmp/ddk/jobs/$job/wireless.pcap"
@@ -46,7 +47,6 @@ if [ -z "$key" ]; then
 	exit 0
 fi
 printf '\nPASSWORD: %s\n' "$key"
-decrypted="$artifact/decrypted.pcap"
 if airdecap-ng -p "$key" ${ssid:+-e "$ssid"} -o "$decrypted" "$capture" 2>&1; then
 	printf 'Decrypted capture: %s\n' "$decrypted"
 else

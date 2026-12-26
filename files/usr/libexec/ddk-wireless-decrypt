@@ -7,6 +7,7 @@ wordlist="$2"
 bssid="$3"
 ssid="$4"
 artifact="$5"
+case "$artifact" in *.pcap) out="$artifact" ;; *) out="$artifact/decrypted.pcap" ;; esac
 key="$6"
 [ "$bssid" = "@EMPTY@" ] && bssid=""
 [ "$ssid" = "@EMPTY@" ] && ssid=""
@@ -27,8 +28,8 @@ if [ -z "$key" ]; then
 	printf 'PASSWORD: %s\n' "$key"
 fi
 
-if airdecap-ng -p "$key" ${ssid:+-e "$ssid"} -o "$artifact/decrypted.pcap" "$input" 2>&1; then
-	printf 'Decrypted capture: %s\n' "$artifact/decrypted.pcap"
+if airdecap-ng -p "$key" ${ssid:+-e "$ssid"} -o "$out" "$input" 2>&1; then
+	printf 'Decrypted capture: %s\n' "$out"
 else
 	printf 'Decryption failed; the capture is kept for export.\n'
 fi
