@@ -156,7 +156,7 @@ find "$source_root" -type f | sort | while IFS= read -r source_file; do
 	mkdir -p "$target_dir"
 	cp "$source_file" "$temporary"
 	case "$target" in
-		/usr/libexec/ddk-console|/usr/libexec/ddk-job-worker|/usr/libexec/ddk-apple-worker|/usr/libexec/ddk-phase3-worker|/usr/libexec/ddk-phase4-worker|/usr/libexec/ddk-v3-worker|/usr/libexec/ddk-compare-range|/usr/libexec/ddk-modbus-client|/usr/libexec/ddk-usbip-client|/usr/libexec/ddk-device-session|/usr/libexec/ddk-input-sealer) chmod 755 "$temporary" ;;
+		/usr/libexec/ddk-console|/usr/libexec/ddk-job-worker|/usr/libexec/ddk-apple-worker|/usr/libexec/ddk-phase3-worker|/usr/libexec/ddk-phase4-worker|/usr/libexec/ddk-v3-worker|/usr/libexec/ddk-compare-range|/usr/libexec/ddk-modbus-client|/usr/libexec/ddk-usbip-client|/usr/libexec/ddk-device-session|/usr/libexec/ddk-input-sealer|/usr/libexec/ddk-wireless-crack|/usr/libexec/ddk-gpu-crack|/usr/libexec/ddk-wireless-decrypt) chmod 755 "$temporary" ;;
 		*) chmod 644 "$temporary" ;;
 	esac
 	mv "$temporary" "$target"

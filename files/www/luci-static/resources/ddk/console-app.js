@@ -1481,6 +1481,36 @@
 		var st = await exec(['job', 'status', survey.id]);
 		return parseSurveyCells(jobOutput(st) || '');
 	}
+	function downloadWordlist(name) {
+		var frameName = 'ddk-dl-' + Date.now();
+		var frame = h('iframe', { name: frameName, hidden: true });
+		var form = h(
+			'form',
+			{ method: 'POST', action: config.download, target: frameName, hidden: true },
+			h('input', { type: 'hidden', name: 'sessionid', value: config.session }),
+			h('input', { type: 'hidden', name: 'path', value: '/overlay/ddk-field-console/wordlists/' + name }),
+			h('input', { type: 'hidden', name: 'filename', value: name })
+		);
+		document.body.appendChild(frame);
+		document.body.appendChild(form);
+		form.submit();
+		setTimeout(function () { form.remove(); }, 1000);
+		setTimeout(function () { frame.remove(); }, 2 * 60 * 60 * 1000);
+	}
+	async function showWordlists() {
+		var box = h('div', {}, h('p', { class: 'ddk-muted' }, 'Loading wordlists…'));
+		showModal('Installed wordlists', box);
+		try {
+			var list = await exec(['wordlists']);
+			replace(box, h('p', { class: 'ddk-muted' }, list.length + ' wordlists on the router. Click one to download it to this computer.'));
+			list.forEach(function (w) {
+				box.appendChild(button(w.name + ' — ' + Math.round(w.size / 1024) + ' KB', 'ddk-button', function () { downloadWordlist(w.name); }));
+			});
+		} catch (e) {
+			replace(box, h('p', { class: 'ddk-muted' }, 'Wordlist list failed: ' + e.message));
+		}
+	}
+
 	async function wifiApMenu() {
 		var body = h('div', {});
 		showModal('Wi-Fi handshake capture', body);
@@ -1520,7 +1550,8 @@
 				list.appendChild(button((c.essid || '(hidden SSID)') + ' · ' + (c.vendor || (c.random ? 'randomized MAC' : c.bssid)) + ' · ch ' + c.channel + ' · ' + c.rssi + ' dBm', 'ddk-button', function () { renderAp(c); }));
 			});
 			view(h('div', {}, h('p', { class: 'ddk-muted' }, cells.length + ' access points from the last survey. Pick one.'), list,
-				button('Scan for access points', 'ddk-button-secondary', scan)));
+				button('Scan for access points', 'ddk-button-secondary', scan),
+				button('Wordlists', 'ddk-button-secondary', showWordlists)));
 		}
 		function renderAp(c) {
 			var log = h('pre', { class: 'ddk-job-output' }, '');

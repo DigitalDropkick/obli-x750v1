@@ -679,13 +679,19 @@ end)
 define("wireless.file_analysis","Wireless capture analysis","SECURITY",{"/usr/bin/aircrack-ng","/usr/bin/airdecap-ng","/usr/libexec/ddk-wireless-decrypt"},common({
 	live("input","Wireless PCAP file","uploads"),choice("operation","Operation",{"inspect","wep_recovery","wpa_wordlist","decrypt"}),
 	text("bssid","Access point MAC (optional)","","optional_mac"),text("ssid","Network name", "","ssid"),
-	optional_live("wordlist","Wordlist file","uploads"),choice("key_type","Decryption key",{"wpa_passphrase","wpa_pmk","wep"}),
+	optional_live("wordlist","Wordlist file","uploads"),optional_live("wordlist_name","Installed wordlist","wordlists"),choice("key_type","Decryption key",{"wpa_passphrase","wpa_pmk","wep"}),
 	field("key","Decryption key","secret",""),field("keep_header","Keep 802.11 headers","boolean",true),integer("capture_mib","Decrypted output budget (MiB)",512,1,8192)
 }),function(o,c,p)
+	local function wl_path()
+		if o.wordlist~="" then return p.upload(o.wordlist) end
+		if o.wordlist_name~="" then assert(o.wordlist_name:match("^[A-Za-z0-9_.-]+$"),"Invalid wordlist name");return "/overlay/ddk-field-console/wordlists/"..o.wordlist_name end
+		return ""
+	end
 	if o.operation=="decrypt" and o.key=="" then
-		assert(o.wordlist~="","Provide a decryption key or a wordlist to recover it")
+		local wl=wl_path()
+		assert(wl~="","Provide a decryption key or a wordlist to recover it")
 		p.resource="wireless-decrypt-"..o.input
-		local a={"/usr/libexec/ddk-wireless-decrypt",p.upload(o.input),p.upload(o.wordlist),o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@","-"}
+		local a={"/usr/libexec/ddk-wireless-decrypt",p.upload(o.input),wl,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@","-"}
 		p.artifacts={artifact("decrypted.pcap",o.capture_mib*1048576,"pcap")}
 		p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
 		return a
@@ -701,7 +707,7 @@ define("wireless.file_analysis","Wireless capture analysis","SECURITY",{"/usr/bi
 	end
 	local a={"/usr/bin/aircrack-ng","-p","1"}
 	if o.bssid~="" then add(a,"-b",o.bssid) end;if o.ssid~="" then add(a,"-e",o.ssid) end
-	if o.operation=="wpa_wordlist" then assert(o.bssid~="" or o.ssid~="","Select the SSID or BSSID to test");add(a,"-a","2","-q","-w",p.upload(o.wordlist));p.sensitive=true
+	if o.operation=="wpa_wordlist" then local wl=wl_path();assert(wl~="","Select a wordlist");assert(o.bssid~="" or o.ssid~="","Select the SSID or BSSID to test");add(a,"-a","2","-q","-w",wl);p.sensitive=true
 	elseif o.operation=="wep_recovery" then assert(o.bssid~="" or o.ssid~="","Select the SSID or BSSID to test");add(a,"-a","1","-q");p.sensitive=true
 	else p.stdin=p.private("wireless-inspect","0\n");p.success_codes={0,1} end
 	add(a,p.upload(o.input));return a
@@ -710,6 +716,7 @@ end)
 define("wireless.crack","Crack and decrypt a capture (GPU or local)","SECURITY",{"/usr/libexec/ddk-wireless-crack","/usr/libexec/ddk-gpu-crack"},common({
 	text("job","Capture job ID","",""),
 	optional_live("wordlist","Wordlist file","uploads"),
+	optional_live("wordlist_name","Installed wordlist","wordlists"),
 	text("bssid","Access point MAC (optional)","","optional_mac"),
 	text("ssid","Network name","","ssid"),
 	choice("target","Run on",{"auto","gpu","local"},"auto")
@@ -718,7 +725,10 @@ define("wireless.crack","Crack and decrypt a capture (GPU or local)","SECURITY",
 	p.resource="wireless-crack-"..o.job
 	local a
 	if o.target=="local" then
-		a={"/usr/libexec/ddk-wireless-crack",o.job,o.wordlist~="" and p.upload(o.wordlist) or "-",o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@"}
+		local wl="-"
+		if o.wordlist~="" then wl=p.upload(o.wordlist)
+		elseif o.wordlist_name~="" then assert(o.wordlist_name:match("^[A-Za-z0-9_.-]+$"),"Invalid wordlist name");wl="/overlay/ddk-field-console/wordlists/"..o.wordlist_name end
+		a={"/usr/libexec/ddk-wireless-crack",o.job,wl,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@"}
 	else
 		a={"/usr/libexec/ddk-gpu-crack",o.job,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@",o.target}
 	end

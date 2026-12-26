@@ -1964,6 +1964,16 @@ local function operator_context(action_id)
 	table.sort(nmap_scans,function(a,b) return a.value<b.value end)
 	for i=#nmap_scans,1,-1 do nmap_scans_newest[#nmap_scans_newest+1]=nmap_scans[i] end
 	local uploads=list_uploads()
+	local wordlists={}
+	for name in (fs.dir("/overlay/ddk-field-console/wordlists") or function() end) do
+		if name:match("^[A-Za-z0-9_.-]+$") and not name:match("^%.") then
+			local st=fs.lstat("/overlay/ddk-field-console/wordlists/"..name)
+			if st and st.type=="reg" and st.size>0 then
+				wordlists[#wordlists+1]={value=name,label=name.." ("..math.floor(st.size/1024).." KB)"}
+			end
+		end
+	end
+	table.sort(wordlists,function(a,b) return a.value<b.value end)
 	local service_addresses={}
 	for _,item in ipairs(local_addresses) do if item.family=="inet" and (item.interface=="lo" or item.interface=="br-lan" or item.interface=="tailscale0") then service_addresses[#service_addresses+1]={value=item.address,label=item.address.." / "..item.interface} end end
 	if action_id=="gps.receiver_control" or action_id=="gps.session" then gps_devices=serial_devices end
@@ -2009,6 +2019,7 @@ local function operator_context(action_id)
 		dfu_programmer_targets = phase3.dfu_programmer_targets,
 		storage_devices = phase3.storage_devices,
 		uploads = uploads,
+		wordlists = wordlists,
 		apk_uploads = (function() local result={};for _,u in ipairs(uploads) do if u.kind=="android_package" and u.original_name:lower():match("[.]apk$") then result[#result+1]=u end end;return result end)()
 	}
 end
@@ -3526,6 +3537,16 @@ elseif verb == "capture" and arg[2] == "info" and #arg == 3 then
 	local kind = "unknown"
 	if linktype == 105 or linktype == 127 then kind = "802.11" elseif linktype == 1 then kind = "ethernet" elseif linktype == 113 then kind = "linux-sll" end
 	respond(true, { id = arg[3], linktype = linktype, kind = kind })
+elseif verb == "wordlists" and #arg == 1 then
+	local list = {}
+	for name in (fs.dir("/overlay/ddk-field-console/wordlists") or function() end) do
+		if name:match("^[A-Za-z0-9_.-]+$") and not name:match("^%.") then
+			local st = fs.lstat("/overlay/ddk-field-console/wordlists/" .. name)
+			if st and st.type == "reg" and st.size > 0 then list[#list + 1] = { name = name, size = st.size } end
+		end
+	end
+	table.sort(list, function(a, b) return a.name < b.name end)
+	respond(true, list)
 elseif verb == "oui" and #arg >= 2 and #arg <= 33 then
 	local macs = {}
 	for i = 2, #arg do
