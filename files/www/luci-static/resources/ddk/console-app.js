@@ -1503,9 +1503,10 @@
 		try {
 			var list = await exec(['wordlists']);
 			replace(box, h('p', { class: 'ddk-muted' }, list.length + ' wordlists on the router. Click one to download it to this computer.'));
-			list.forEach(function (w) {
+			list.slice(0, 400).forEach(function (w) {
 				box.appendChild(button(w.name + ' — ' + Math.round(w.size / 1024) + ' KB', 'ddk-button', function () { downloadWordlist(w.name); }));
 			});
+			if (list.length > 400) box.appendChild(h('p', { class: 'ddk-muted' }, 'Showing the 400 largest of ' + list.length + '.'));
 		} catch (e) {
 			replace(box, h('p', { class: 'ddk-muted' }, 'Wordlist list failed: ' + e.message));
 		}

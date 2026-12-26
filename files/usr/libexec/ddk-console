@@ -3560,13 +3560,22 @@ elseif verb == "capture" and arg[2] == "info" and #arg == 3 then
 	respond(true, { id = arg[3], linktype = linktype, kind = kind })
 elseif verb == "wordlists" and #arg == 1 then
 	local list = {}
-	for name in (fs.dir("/overlay/ddk-field-console/wordlists") or function() end) do
-		if name:match("^[A-Za-z0-9_.-]+$") and not name:match("^%.") then
-			local st = fs.lstat("/overlay/ddk-field-console/wordlists/" .. name)
-			if st and st.type == "reg" and st.size > 0 then list[#list + 1] = { name = name, size = st.size } end
+	local function walk(dir, prefix, depth)
+		if depth > 4 then return end
+		for name in (fs.dir(dir) or function() end) do
+			if name:match("^[A-Za-z0-9_.-]+$") and not name:match("^%.") then
+				local full = dir .. "/" .. name
+				local st = fs.lstat(full)
+				if st and st.type == "dir" then
+					walk(full, prefix .. name .. "/", depth + 1)
+				elseif st and st.type == "reg" and st.size > 0 and name:match("%.txt$") then
+					list[#list + 1] = { name = prefix .. name, size = st.size }
+				end
+			end
 		end
 	end
-	table.sort(list, function(a, b) return a.name < b.name end)
+	walk("/overlay/ddk-field-console/wordlists", "", 0)
+	table.sort(list, function(a, b) if a.size ~= b.size then return a.size > b.size end return a.name < b.name end)
 	respond(true, list)
 elseif verb == "oui" and #arg >= 2 and #arg <= 33 then
 	local macs = {}
