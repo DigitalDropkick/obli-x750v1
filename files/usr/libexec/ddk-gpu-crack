@@ -1,0 +1,54 @@
+#!/bin/sh
+# Crack and decrypt a capture on the GPU VPS, falling back to this device.
+# Usage: ddk-gpu-crack JOB_ID BSSID SSID ARTIFACT_DIR TARGET(auto|gpu|local)
+set -eu
+job="$1"
+bssid="$2"
+ssid="$3"
+artifact="$4"
+target="${5:-auto}"
+
+capture="/overlay/ddk-field-console/artifacts/$job/wireless.pcap"
+[ -f "$capture" ] || capture="/tmp/ddk/jobs/$job/wireless.pcap"
+if [ ! -f "$capture" ]; then
+	printf 'Capture not found for %s\n' "$job"
+	exit 1
+fi
+
+KEY=/root/.ssh/id_ed25519_gpu
+GPU_HOST="${DDK_GPU_HOST:-riff@100.69.162.78}"
+remote="~/work/wpa/inbox-$job.pcap"
+
+if [ "$target" != "local" ]; then
+	if timeout 25 scp -i "$KEY" -y "$capture" "$GPU_HOST:$remote" >/dev/null 2>&1; then
+		printf 'Uploaded capture to GPU (%s)\n' "$GPU_HOST"
+		out="$(timeout 60 ssh -i "$KEY" -y "$GPU_HOST" "python3 ~/work/wpa/dd_gpu_crack.py submit ~/work/wpa/inbox-$job.pcap ~/work/wpa/rockyou.txt" 2>&1 || true)"
+		printf '%s\n' "$out"
+		gj="$(printf '%s\n' "$out" | sed -n 's/.*"job": *"\([^"]*\)".*/\1/p' | head -n 1)"
+		if [ -n "$gj" ]; then
+			i=0
+			while [ "$i" -lt 120 ]; do
+				sleep 5
+				st="$(timeout 30 ssh -i "$KEY" -y "$GPU_HOST" "python3 ~/work/wpa/dd_gpu_crack.py status $gj" 2>&1 || true)"
+				printf '%s\n' "$st"
+				case "$st" in
+					*'"state": "done"'*|*'"state":"done"'*) break ;;
+					*exhausted*|*aborted*|*'"state": "error"'*) break ;;
+				esac
+				i=$((i + 1))
+			done
+			printf -- '--- decrypt\n'
+			timeout 90 ssh -i "$KEY" -y "$GPU_HOST" "python3 ~/work/wpa/dd_gpu_crack.py decrypt $gj" 2>&1 || true
+			exit 0
+		fi
+		printf 'GPU submit failed; trying on this device.\n'
+	else
+		printf 'GPU unreachable; trying on this device.\n'
+	fi
+fi
+
+if [ "$target" = "gpu" ]; then
+	printf 'GPU requested but unreachable; capture kept for export.\n'
+	exit 1
+fi
+exec /usr/libexec/ddk-wireless-crack "$job" - "$bssid" "$ssid" "$artifact"
