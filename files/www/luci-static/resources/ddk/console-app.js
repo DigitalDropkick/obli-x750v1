@@ -1575,6 +1575,10 @@
 						});
 					} catch (e) { say('Client list failed: ' + e.message); }
 				}),
+				button('Crack & decrypt on device', 'ddk-button', async function () {
+					if (!captureJob) { say('Start "Listen for clients" first.'); return; }
+					startAction('wireless.crack', { job: captureJob, wordlist: '', bssid: c.bssid, ssid: c.essid || '', duration: 300, output_mib: 16 });
+				}),
 				button('Capture handshake (deauth + listen)', 'ddk-button', function () { wifiHandshakeFlow(c.bssid, c.essid || c.bssid); }),
 				button('Stop job', 'ddk-button-secondary', async function () { if (activeJob) await exec(['job', 'stop', activeJob]); }),
 				button('← Back', 'ddk-button-secondary', function () { renderList(); })

@@ -12,3 +12,4 @@ capture.ring
 auth.stoken
 forensics.trace
 wireless.file_analysis
+wireless.crack

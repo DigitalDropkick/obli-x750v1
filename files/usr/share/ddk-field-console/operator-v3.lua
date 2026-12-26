@@ -699,6 +699,20 @@ define("wireless.file_analysis","Wireless capture analysis","SECURITY",{"/usr/bi
 	add(a,p.upload(o.input));return a
 end)
 
+define("wireless.crack","Crack and decrypt a capture on this device","SECURITY",{"/usr/libexec/ddk-wireless-crack"},common({
+	text("job","Capture job ID","",""),
+	optional_live("wordlist","Wordlist file","uploads"),
+	text("bssid","Access point MAC (optional)","","optional_mac"),
+	text("ssid","Network name","","ssid")
+}),function(o,c,p)
+	assert(o.job:match("^job%-%d+%-%d+$"),"Enter a capture job ID like job-1798314070-22187")
+	p.resource="wireless-crack-"..o.job
+	local a={"/usr/libexec/ddk-wireless-crack",o.job,o.wordlist~="" and p.upload(o.wordlist) or "-",o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@"}
+	p.artifacts={artifact("decrypted.pcap",64*1048576,"pcap")}
+	p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
+	return a
+end)
+
 define("cases.export","Export a saved case","INFO",{"/bin/tar"},common({
 	live("case","Saved case","saved_cases")
 }),function(o,c,p)

@@ -128,6 +128,15 @@
 			requires: 'Select the interface or target for this job. Use an endpoint you manage for active tests.',
 			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
 		},
+		'wireless.crack': {
+			name: 'Crack and decrypt a capture on this device',
+			summary: 'Try a wordlist against a captured handshake and decrypt the capture locally when the GPU is unavailable.',
+			output: 'Password and decrypted PCAP',
+			module: 'wireless-diagnostics',
+			group: 'network',
+			requires: 'Select the capture job and optional wordlist. The capture is kept for export if no password is found.',
+			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
+		},
 		'wireless.monitor': {
 			name: 'Wi-Fi monitor capture',
 			summary: 'Capture wireless frames on a selected radio.',

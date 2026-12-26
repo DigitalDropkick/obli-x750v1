@@ -13,7 +13,8 @@
     {"id": "wireless.survey", "class": "INFO", "execution": "job", "parameter_schema": "operator-v1", "enabled": true},
     {"id": "wireless.monitor", "label": "Wireless monitor capture", "class": "SECURITY", "execution": "job", "parameter_schema": "operator-v1", "enabled": true},
     {"id": "wireless.file_analysis", "label": "Wireless capture analysis", "class": "SECURITY", "execution": "job", "parameter_schema": "operator-v1", "enabled": true},
-    {"id": "wireless.deauth", "label": "Deauthenticate a client", "class": "DISRUPTIVE", "execution": "job", "parameter_schema": "operator-v1", "enabled": true}
+    {"id": "wireless.deauth", "label": "Deauthenticate a client", "class": "DISRUPTIVE", "execution": "job", "parameter_schema": "operator-v1", "enabled": true},
+    {"id": "wireless.crack", "label": "Crack and decrypt a capture on this device", "class": "SECURITY", "execution": "job", "parameter_schema": "operator-v1", "enabled": true}
   ],
   "help_text": "Monitor capture adds a job-owned interface and removes it afterward. Shared radios retain their active channel; channel selection is available on an unused radio. Capture-file analysis and decryption use sealed inputs and private keys."
 }
