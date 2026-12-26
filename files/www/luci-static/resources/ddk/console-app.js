@@ -1691,7 +1691,15 @@
 							try {
 								var v = await exec(['capture', 'view', state.captureJob]);
 								var lines = ['Frames: ' + v.frames + ' · beacons ' + v.beacons + ' · probes ' + v.probes + ' · deauth ' + v.deauth + ' · EAPOL ' + v.eapol + ' · data ' + v.data];
-								(v.ssids || []).slice(0, 10).forEach(function (x) { lines.push('SSID ' + x.ssid + ' (' + x.bssid + ')'); });
+								if (v.eapol > 0) lines.push('HANDSHAKE CAPTURED (' + v.eapol + ' EAPOL frames)');
+								lines.push('', 'Access points:');
+								(v.ssids || []).slice(0, 15).forEach(function (x) { lines.push('  ' + (x.ssid || '(hidden)') + ' — ' + x.bssid); });
+								lines.push('', 'Clients seen:');
+								(v.clients || []).slice(0, 20).forEach(function (c) { lines.push('  ' + c.mac + ' — ' + c.frames + ' frames'); });
+								if ((v.probe_ssids || []).length) {
+									lines.push('', 'Probe requests (networks clients are looking for):');
+									lines.push('  ' + v.probe_ssids.slice(0, 30).join(', '));
+								}
 								say(lines.join('\n'));
 							} catch (e) { say('Capture view failed: ' + e.message); }
 						})

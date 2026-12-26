@@ -3433,6 +3433,7 @@ elseif verb == "capture" and arg[2] == "view" and #arg == 3 then
 	end
 	local frames, beacons, probes, deauth, eapol, data = 0, 0, 0, 0, 0, 0
 	local ssids, seen = {}, {}
+	local apcount, clientcount, probessids = {}, {}, {}
 	while frames < 50000 do
 		local rh = handle:read(16)
 		if not rh or #rh < 16 then break end
@@ -3456,23 +3457,43 @@ elseif verb == "capture" and arg[2] == "view" and #arg == 3 then
 						local name = f:sub(off + 2, off + 1 + ln)
 						local bssid = string.format("%02x:%02x:%02x:%02x:%02x:%02x", string.byte(f, 17), string.byte(f, 18), string.byte(f, 19), string.byte(f, 20), string.byte(f, 21), string.byte(f, 22))
 						if not seen[bssid .. name] then seen[bssid .. name] = true; ssids[#ssids + 1] = { bssid = bssid, ssid = name } end
+						apcount[bssid] = (apcount[bssid] or 0) + 1
 						break
 					end
 					off = off + 2 + ln
 				end
 			elseif ftype == 0 and subtype == 4 then
 				probes = probes + 1
+				local poff = 25
+				while poff + 2 <= #f do
+					local pid, pln = string.byte(f, poff), string.byte(f, poff + 1)
+					if pid == 0 and pln > 0 and poff + 2 + pln <= #f then
+						local pname = f:sub(poff + 2, poff + 1 + pln)
+						if #pname > 0 and not probessids[pname] then probessids[pname] = true end
+						break
+					end
+					poff = poff + 2 + pln
+				end
 			elseif ftype == 0 and subtype == 12 then
 				deauth = deauth + 1
 			elseif ftype == 2 then
 				data = data + 1
+				local sa = string.format("%02x:%02x:%02x:%02x:%02x:%02x", string.byte(f, 5), string.byte(f, 6), string.byte(f, 7), string.byte(f, 8), string.byte(f, 9), string.byte(f, 10))
+				clientcount[sa] = (clientcount[sa] or 0) + 1
 				local hdr = (subtype % 16 >= 8) and 26 or 24
 				if #f >= hdr + 8 and f:sub(hdr + 1, hdr + 8) == "\170\170\3\0\0\0\136\142" then eapol = eapol + 1 end
 			end
 		end
 	end
 	handle:close()
-	respond(true, { job = arg[3], frames = frames, beacons = beacons, probes = probes, deauth = deauth, eapol = eapol, data = data, ssids = ssids })
+	local aps, clients, pssids = {}, {}, {}
+	for b, n in pairs(apcount) do aps[#aps + 1] = { bssid = b, beacons = n } end
+	for m, n in pairs(clientcount) do clients[#clients + 1] = { mac = m, frames = n } end
+	for n in pairs(probessids) do pssids[#pssids + 1] = n end
+	table.sort(aps, function(a, b) return a.beacons > b.beacons end)
+	table.sort(clients, function(a, b) return a.frames > b.frames end)
+	table.sort(pssids)
+	respond(true, { job = arg[3], frames = frames, beacons = beacons, probes = probes, deauth = deauth, eapol = eapol, data = data, ssids = ssids, aps = aps, clients = clients, probe_ssids = pssids })
 elseif verb == "capture" and arg[2] == "clients" and #arg == 3 then
 	if not valid_job_id(arg[3]) then respond(false, nil, "Invalid DDK job ID", "INVALID_JOB_ID") end
 	local path = ARTIFACT_ROOT .. "/" .. arg[3] .. "/wireless.pcap"
