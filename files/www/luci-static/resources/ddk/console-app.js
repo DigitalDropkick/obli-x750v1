@@ -1418,6 +1418,8 @@
 				}
 				if (TERMINAL_JOB.indexOf(d.status) >= 0) break;
 			}
+			say('Deauth finished. Keeping the capture open 15 s for the client to reconnect…');
+			await sleep(15000);
 			await exec(['job', 'stop', capJob.id]);
 			var final = await exec(['job', 'status', capJob.id]);
 			for (var i = 0; i < 20 && TERMINAL_JOB.indexOf(final.status) < 0; i++) {
