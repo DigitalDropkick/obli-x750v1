@@ -3407,6 +3407,20 @@ elseif verb == "job" and arg[2] == "delete" and #arg == 3 then
 	respond(true, state)
 elseif verb == "report" and arg[2] == "list" and #arg == 2 then
 	respond(true, list_reports())
+elseif verb == "capture" and arg[2] == "info" and #arg == 3 then
+	if not valid_upload_id(arg[3]) then respond(false, nil, "Invalid upload ID", "INVALID_UPLOAD") end
+	local path = UPLOAD_ROOT .. "/" .. arg[3] .. "/sealed.bin"
+	local handle = io.open(path, "rb")
+	if not handle then respond(false, nil, "Upload not found", "UPLOAD_NOT_FOUND") end
+	local head = handle:read(24) or ""
+	handle:close()
+	local linktype = -1
+	if #head >= 24 then
+		linktype = string.byte(head, 21) + string.byte(head, 22) * 256 + string.byte(head, 23) * 65536 + string.byte(head, 24) * 16777216
+	end
+	local kind = "unknown"
+	if linktype == 105 or linktype == 127 then kind = "802.11" elseif linktype == 1 then kind = "ethernet" elseif linktype == 113 then kind = "linux-sll" end
+	respond(true, { id = arg[3], linktype = linktype, kind = kind })
 elseif verb == "oui" and #arg >= 2 and #arg <= 33 then
 	local macs = {}
 	for i = 2, #arg do

@@ -14,6 +14,7 @@
 				"/usr/libexec/ddk-console report *": [ "exec" ],
 				"/usr/libexec/ddk-console settings *": [ "exec" ],
 				"/usr/libexec/ddk-console oui *": [ "exec" ],
+				"/usr/libexec/ddk-console capture *": [ "exec" ],
 				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/native-output.txt": [ "read" ],
 				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/rtkrcv.nav": [ "read" ],
 				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/gnss-solution.pos": [ "read" ],

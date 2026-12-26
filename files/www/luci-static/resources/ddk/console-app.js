@@ -2519,6 +2519,11 @@
 		var out =
 			(job.stdout ? '[STDOUT]\n' + job.stdout : '') +
 			(job.stderr ? (job.stdout ? '\n\n' : '') + '[STDERR]\n' + job.stderr : '');
+		if (job.stderr && job.stderr.indexOf('not a regular 802.11') >= 0) {
+			out +=
+				'\n\n[HINT] This file is an Ethernet capture (e.g. br-lan, lo), not 802.11 Wi-Fi. ' +
+				'Use "Inspect a saved capture" for Ethernet captures, or capture with "Wireless monitor" for Wi-Fi.';
+		}
 		if (job.live_artifacts && job.live_artifacts.length) {
 			out +=
 				(out ? '\n\n' : '') +
