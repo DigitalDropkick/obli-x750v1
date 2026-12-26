@@ -553,10 +553,11 @@ define("capture.ring","Rotating packet capture","SECURITY",{"/usr/sbin/tcpdump"}
 	integer("segment_mb","Maximum file size (decimal MB)",64,1,4096),integer("segments","Files in rotation",4,2,64),
 	integer("snaplen","Bytes per packet (0 = full packet)",0,0,262144),field("promiscuous","Promiscuous capture","boolean",true)
 }),function(o,c,p)
+	assert(o.interface~="lo","Loopback carries no network traffic; select br-lan, wlan0, wlan1 or eth0")
 	local a={"/usr/sbin/tcpdump","-i",o.interface,"-s",tostring(o.snaplen),"-U","-C",tostring(o.segment_mb),"-W",tostring(o.segments),"-w","@ARTIFACT@/capture.pcap"}
 	if not o.promiscuous then add(a,"-p") end;if o.filter~="" then add(a,o.filter) end
 	local size=o.segment_mb*1000000+262144
-	p.artifacts={artifact("capture.pcap",size,"pcap")}
+	p.artifacts={}
 	local width=#tostring(o.segments-1)
 	for i=0,o.segments-1 do local item=artifact("capture.pcap"..string.format("%0"..width.."d",i),size,"pcap");item.content_type="application/vnd.tcpdump.pcap";p.artifacts[#p.artifacts+1]=item end
 	p.window=true;p.resource="capture-"..o.interface;return a

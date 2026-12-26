@@ -1,6 +1,6 @@
 local m = dofile("files/usr/share/ddk-field-console/operator-v3.lua")
 local validators = dofile("files/usr/share/ddk-field-console/operator-actions.lua")
-local c = {nmap_scans={{value="job-1-2",size=64,ino=1},{value="job-1-3",size=64,ino=2}},nmap_scans_newest={{value="job-1-3",size=64,ino=2}},clone_jobs={{value="new"}},saved_cases={{value="job-1-2",files={{name="capture.pcap",size=64}},archive_size=1048576}},usb_policy=dofile("files/usr/share/ddk-field-console/usb-topology.lua"),usb_hubs={},usb_inventory={hubs={},protected={}},usbip_ports={},validators=validators, processes={{value="100",name="test",exe="/bin/sleep",starttime="123"}}, service_addresses={{value="127.0.0.1"}},interfaces={{name="lo"}}, bluetooth_all={"hci0"}, can_devices={"vcan0"},
+local c = {nmap_scans={{value="job-1-2",size=64,ino=1},{value="job-1-3",size=64,ino=2}},nmap_scans_newest={{value="job-1-3",size=64,ino=2}},clone_jobs={{value="new"}},saved_cases={{value="job-1-2",files={{name="capture.pcap",size=64}},archive_size=1048576}},usb_policy=dofile("files/usr/share/ddk-field-console/usb-topology.lua"),usb_hubs={},usb_inventory={hubs={},protected={}},usbip_ports={},validators=validators, processes={{value="100",name="test",exe="/bin/sleep",starttime="123"}}, service_addresses={{value="127.0.0.1"}},interfaces={{name="br-lan"},{name="lo"}}, bluetooth_all={"hci0"}, can_devices={"vcan0"},
 	ftdi_devices={{value="1-9",busnum=1,devnum=9,usb_id="0403:6001",serial="TEST"}},flashrom_devices={{value="1-10",busnum=1,devnum=10,usb_id="1a86:5512",serial=""}},wireless_phys={{value="phy0",active=true}},modem_at_node="/dev/ttyUSB2",serial_devices={"/dev/ttyUSB9"},camera_devices={"/dev/video0"},rtl_devices={":TEST"},gps_devices={"/dev/ttyUSB9"},
 	storage_devices={{value="/dev/sdb",node="/dev/sdb",disk="sdb",size=2147483648,mounted=false},{value="/dev/sdc",node="/dev/sdc",disk="sdc",size=4294967296,mounted=false}},recovery_jobs={{value="new",label="New"}},
 	cellular_interface="modem", uploads={{id="upload-1-2-3",kind="forensics",original_name="evidence.bin",size=8192}}}
@@ -55,7 +55,7 @@ assert(m.prepare("wireless.monitor",{channel=0},c))
 assert(not m.prepare("can.transmit",{frame="FFF#01"},c))
 assert(not m.prepare("can.transmit",{frame="FFFFFFFF#01"},c))
 local ring=assert(m.prepare("capture.ring",{segments=16,segment_mb=64},c))
-assert(ring.wall_timeout==0 and #ring.artifacts==18 and ring.artifacts[2].name=="capture.pcap00" and ring.artifacts[17].name=="capture.pcap15")
+assert(ring.wall_timeout==0 and #ring.artifacts==17 and ring.artifacts[1].name=="capture.pcap00" and ring.artifacts[16].name=="capture.pcap15")
 local serial=assert(m.prepare("serial.transfer",{direction="send_receive",input="upload-1-2-3"},c))
 assert(serial.stdin_upload=="upload-1-2-3" and serial.stdout_artifact=="serial-transfer.bin" and not serial.confirmation.required)
 

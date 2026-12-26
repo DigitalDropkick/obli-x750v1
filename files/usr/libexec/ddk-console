@@ -2406,6 +2406,20 @@ local function job_state(job_id)
 			end
 		end
 	end
+	local live_artifacts = {}
+	if not runtime_policy.terminal(status) and type(metadata.artifacts) == "table" then
+		for _, definition in ipairs(metadata.artifacts) do
+			local name = type(definition) == "table" and definition.name or ""
+			local storage = type(definition) == "table" and (definition.storage or "tmp") or "tmp"
+			if name:match("^[A-Za-z0-9][A-Za-z0-9_.-]+$") and not name:find("..", 1, true) then
+				local path = (storage == "extroot" and (ARTIFACT_ROOT .. "/" .. job_id) or base) .. "/" .. name
+				local stat = fs.lstat(path)
+				if stat and stat.type == "reg" then
+					live_artifacts[#live_artifacts + 1] = { name = name, size = stat.size }
+				end
+			end
+		end
+	end
 	return {
 		id = job_id,
 		saved = saved,
@@ -2414,6 +2428,7 @@ local function job_state(job_id)
 		metadata = metadata,
 		artifact = artifact,
 		artifacts = artifacts,
+		live_artifacts = live_artifacts,
 		stdout = stdout or "",
 		stderr = stderr or "",
 		stdout_truncated = stdout_truncated,

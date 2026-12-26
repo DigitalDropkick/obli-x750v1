@@ -2398,10 +2398,20 @@
 		}
 	};
 	function jobOutput(job) {
-		return (
+		var out =
 			(job.stdout ? '[STDOUT]\n' + job.stdout : '') +
-			(job.stderr ? (job.stdout ? '\n\n' : '') + '[STDERR]\n' + job.stderr : '')
-		);
+			(job.stderr ? (job.stdout ? '\n\n' : '') + '[STDERR]\n' + job.stderr : '');
+		if (job.live_artifacts && job.live_artifacts.length) {
+			out +=
+				(out ? '\n\n' : '') +
+				'[FILES BEING WRITTEN]\n' +
+				job.live_artifacts
+					.map(function (a) {
+						return a.name + ' — ' + a.size + ' bytes';
+					})
+					.join('\n');
+		}
+		return out;
 	}
 	async function copyText(text, control) {
 		try {
