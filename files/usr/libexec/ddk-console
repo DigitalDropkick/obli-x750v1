@@ -3415,8 +3415,14 @@ elseif verb == "capture" and arg[2] == "info" and #arg == 3 then
 	local head = handle:read(24) or ""
 	handle:close()
 	local linktype = -1
+	local magic = head:sub(1, 4)
+	local big_endian = magic == "\161\178\195\212" or magic == "\161\178\60\77"
 	if #head >= 24 then
-		linktype = string.byte(head, 21) + string.byte(head, 22) * 256 + string.byte(head, 23) * 65536 + string.byte(head, 24) * 16777216
+		if big_endian then
+			linktype = string.byte(head, 24) + string.byte(head, 23) * 256 + string.byte(head, 22) * 65536 + string.byte(head, 21) * 16777216
+		else
+			linktype = string.byte(head, 21) + string.byte(head, 22) * 256 + string.byte(head, 23) * 65536 + string.byte(head, 24) * 16777216
+		end
 	end
 	local kind = "unknown"
 	if linktype == 105 or linktype == 127 then kind = "802.11" elseif linktype == 1 then kind = "ethernet" elseif linktype == 113 then kind = "linux-sll" end
