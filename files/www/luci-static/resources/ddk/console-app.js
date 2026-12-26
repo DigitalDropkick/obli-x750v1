@@ -1365,17 +1365,18 @@
 			),
 			button('Hold & capture this channel', 'ddk-button ddk-button-primary', function () {
 				if (byId['wireless.monitor'])
-					launchAction(byId['wireless.monitor'].action, byId['wireless.monitor'].module, { channel: cell.channel });
+					launchAction(byId['wireless.monitor'].action, byId['wireless.monitor'].module, { channel: 0 });
 			}),
 			button('List our connected clients', 'ddk-button', function () {
 				if (byId['wireless.survey'])
 					launchAction(byId['wireless.survey'].action, byId['wireless.survey'].module, { operation: 'stations' });
 			}),
-			button('Deauthenticate a client', 'ddk-button', function () {
+			button('Deauthenticate clients of this AP', 'ddk-button', function () {
 				if (byId['wireless.deauth'])
 					launchAction(byId['wireless.deauth'].action, byId['wireless.deauth'].module, {
-						channel: cell.channel,
-						ap: cell.bssid
+						channel: 0,
+						ap: cell.bssid,
+						client: '00:00:00:00:00:00'
 					});
 			})
 		);

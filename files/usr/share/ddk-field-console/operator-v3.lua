@@ -284,10 +284,20 @@ define("wireless.deauth","Deauthenticate a client","DISRUPTIVE",{"/usr/bin/airep
 	assert(radio,"Select a current wireless radio")
 	if o.channel~=0 then assert(not radio.active,"This radio has active interfaces; keep its current channel or select an unused radio") end
 	local function mac(v,label) assert(v:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$"),label.." must be a MAC address");return v:lower() end
-	mac(o.ap,"Access point");mac(o.client,"Client")
+	local ap=mac(o.ap,"Access point")
+	assert(tonumber(ap:sub(1,2),16)%2==0,"Access point must be a unicast MAC address")
+	local client=o.client:lower()
+	local broadcast=client=="" or client=="00:00:00:00:00:00"
+	if not broadcast then
+		client=mac(client,"Client")
+		assert(tonumber(client:sub(1,2),16)%2==0,"Client must be a unicast MAC address")
+		assert(client~=ap,"Client and access point must be different addresses")
+	end
 	p.hardware="monitor";p.resource="wireless-"..o.phy;p.window=true;p.monitor=true
-	p.confirm="DEAUTH "..o.client.." FROM "..o.ap.." ON "..o.phy
-	local a={"/usr/bin/aireplay-ng","--deauth",tostring(o.count),"-a",o.ap:lower(),"-c",o.client:lower(),"@MONITOR@"}
+	p.confirm="DEAUTH "..(broadcast and "ALL CLIENTS" or client).." FROM "..ap.." ON "..o.phy
+	local a={"/usr/bin/aireplay-ng","--deauth",tostring(o.count),"-a",ap}
+	if not broadcast then add(a,"-c",client) end
+	add(a,"@MONITOR@")
 	return a
 end)
 
