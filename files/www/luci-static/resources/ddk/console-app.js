@@ -1441,6 +1441,124 @@
 			statusLine.textContent = error.message;
 		}
 	}
+	function parseSurveyCells(text) {
+		var cells = [], current = null;
+		(text || '').split('\n').forEach(function (line) {
+			var m = line.match(/Cell \d+ - Address: ([0-9A-Fa-f:]{17})/);
+			if (m) {
+				current = { bssid: m[1].toUpperCase(), rssi: -120, channel: 0, essid: '' };
+				cells.push(current);
+			} else if (current) {
+				var s = line.match(/Signal:\s*(-?\d+) dBm/);
+				if (s) current.rssi = Number(s[1]);
+				var ch = line.match(/Channel:\s*(\d+)/);
+				if (ch) current.channel = Number(ch[1]);
+				var e = line.match(/ESSID:\s*"?([^"\n]*)"?/);
+				if (e) current.essid = e[1];
+			}
+		});
+		return cells.filter(function (c) { return c.rssi > -120; });
+	}
+	async function latestSurveyCells() {
+		var jobs = await exec(['job', 'list']);
+		var survey = null;
+		jobs.filter(function (j) { return j.metadata && j.metadata.action_id === 'wireless.survey' && j.status === 'complete'; })
+			.sort(function (a, b) { return Number(b.metadata.created_at || 0) - Number(a.metadata.created_at || 0); })
+			.forEach(function (j) { if (!survey) survey = j; });
+		if (!survey) return [];
+		var st = await exec(['job', 'status', survey.id]);
+		return parseSurveyCells(jobOutput(st) || '');
+	}
+	async function wifiApMenu() {
+		var body = h('div', {});
+		showModal('Wi-Fi handshake capture', body);
+		function view(node) { replace(body, node); }
+		async function scan() {
+			view(h('p', { class: 'ddk-muted' }, 'Scanning for access points…'));
+			try {
+				var schema = await exec(['action', 'describe', 'wireless.survey']);
+				var ifaceField = (schema.fields || []).filter(function (f) { return f.name === 'interface'; })[0];
+				var ifaces = (ifaceField && ifaceField.options || []).map(function (o) { return o.value; });
+				for (var i = 0; i < ifaces.length; i++) {
+					var prep = await exec(['action', 'prepare', 'wireless.survey', structuredEnvelope({ interface: ifaces[i], operation: 'scan' })]);
+					var job = await exec(['job', 'start', prep.prepared_id]);
+					for (var k = 0; k < 25; k++) {
+						await sleep(1000);
+						var st = await exec(['job', 'status', job.id]);
+						if (TERMINAL_JOB.indexOf(st.status) >= 0) break;
+					}
+				}
+			} catch (e) {}
+			renderList();
+		}
+		async function renderList() {
+			view(h('p', { class: 'ddk-muted' }, 'Loading collected access points…'));
+			var cells = await latestSurveyCells();
+			if (!cells.length) {
+				view(h('div', {}, h('p', { class: 'ddk-muted' }, 'No access points collected yet.'),
+					button('Scan for access points', 'ddk-button-primary', scan)));
+				return;
+			}
+			try {
+				var vendors = await exec(['oui'].concat(cells.map(function (c) { return c.bssid.replace(/:/g, ''); })));
+				(vendors || []).forEach(function (v, i) { if (cells[i] && v) { cells[i].vendor = v.vendor || ''; cells[i].random = !!v.random; } });
+			} catch (e) {}
+			var list = h('div', { class: 'ddk-action-row' });
+			cells.forEach(function (c) {
+				list.appendChild(button((c.essid || '(hidden SSID)') + ' · ' + (c.vendor || (c.random ? 'randomized MAC' : c.bssid)) + ' · ch ' + c.channel + ' · ' + c.rssi + ' dBm', 'ddk-button', function () { renderAp(c); }));
+			});
+			view(h('div', {}, h('p', { class: 'ddk-muted' }, cells.length + ' access points from the last survey. Pick one.'), list,
+				button('Scan for access points', 'ddk-button-secondary', scan)));
+		}
+		function renderAp(c) {
+			var log = h('pre', { class: 'ddk-job-output' }, '');
+			var activeJob = null, timer = null;
+			function say(line) { log.textContent += (log.textContent ? '\n' : '') + line; log.scrollTop = log.scrollHeight; }
+			async function poll() {
+				if (!activeJob) return;
+				try {
+					var st = await exec(['job', 'status', activeJob]);
+					var out = jobOutput(st);
+					if (out) log.textContent = out;
+					if (TERMINAL_JOB.indexOf(st.status) >= 0) { clearTimeout(timer); activeJob = null; }
+					else timer = setTimeout(poll, 2000);
+				} catch (e) { timer = setTimeout(poll, 3000); }
+			}
+			async function startAction(actionId, options) {
+				try {
+					var prep = await exec(['action', 'prepare', actionId, structuredEnvelope(options)]);
+					var job = await exec(['job', 'start', prep.prepared_id]);
+					activeJob = job.id;
+					say('Started ' + actionId + ' job ' + job.id);
+					poll();
+				} catch (e) { say('Error: ' + e.message); }
+			}
+			var phyPromise = exec(['action', 'describe', 'wireless.monitor']).then(function (s) {
+				var f = (s.fields || []).filter(function (x) { return x.name === 'phy'; })[0];
+				return f && f.options && f.options[0] && f.options[0].value;
+			});
+			var controls = h('div', { class: 'ddk-action-row' },
+				button('Listen for clients', 'ddk-button-primary', async function () {
+					var phy = await phyPromise;
+					if (!phy) { say('No radio available'); return; }
+					startAction('wireless.monitor', { phy: phy, channel: 0, duration: 0, packet_count: 0, snaplen: 0, filter: '' });
+				}),
+				button('Deauth clients', 'ddk-button', async function () {
+					var phy = await phyPromise;
+					if (!phy) { say('No radio available'); return; }
+					startAction('wireless.deauth', { phy: phy, channel: 0, ap: c.bssid, client: '00:00:00:00:00:00', count: 10 });
+				}),
+				button('Capture handshake (deauth + listen)', 'ddk-button', function () { wifiHandshakeFlow(c.bssid, c.essid || c.bssid); }),
+				button('Stop job', 'ddk-button-secondary', async function () { if (activeJob) await exec(['job', 'stop', activeJob]); }),
+				button('← Back', 'ddk-button-secondary', function () { renderList(); })
+			);
+			view(h('div', {},
+				h('p', { class: 'ddk-muted' }, (c.essid || '(hidden SSID)') + ' · ' + c.bssid + (c.vendor ? ' (' + c.vendor + ')' : '') + ' · ch ' + c.channel + ' · ' + c.rssi + ' dBm'),
+				controls, log));
+		}
+		renderList();
+	}
+
 	function wifiHandshakePrompt() {
 		var input = h('input', {
 			class: 'ddk-input',
@@ -1793,7 +1911,7 @@
 					{ class: 'ddk-muted' },
 					'Listen on the radio, deauthenticate the clients of an access point, and capture the reconnect handshake for GPU decryption.'
 				),
-				button('Start handshake capture', 'ddk-button ddk-button-primary', wifiHandshakePrompt)
+				button('Start handshake capture', 'ddk-button ddk-button-primary', wifiApMenu)
 			]),
 			h(
 				'div',
