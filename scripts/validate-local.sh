@@ -595,6 +595,8 @@ while IFS= read -r file; do
 	# Statically-linked SNMP deploy artifacts (snmpget/snmpwalk) are binaries,
 	# not source; they are installed by deploy.sh, not built here.
 	[[ "$file" == files/usr/libexec/ddk-snmp/* ]] && continue
+	# Static OUI vendor table (gzip data, not code); read only by the oui verb.
+	[[ "$file" == files/usr/share/ddk-field-console/oui.tsv.gz ]] && continue
 	[[ "$size" -le "$maximum" ]] || fail "oversized router asset: $file ($size bytes)"
 done < <(find files -type f | sort)
 

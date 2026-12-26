@@ -3246,6 +3246,43 @@ local function list_reports()
 	return reports
 end
 
+local OUI_TABLE = "/usr/share/ddk-field-console/oui.tsv.gz"
+
+local function oui_lookup(macs)
+	local wanted, order = {}, {}
+	for _, mac in ipairs(macs) do
+		local hex = mac:gsub("[^%x]", ""):upper()
+		if #hex == 12 then
+			local prefix = hex:sub(1, 6)
+			if not wanted[prefix] then wanted[prefix] = true; order[#order + 1] = prefix end
+		end
+	end
+	local found = {}
+	if #order > 0 then
+		local handle = io.popen("zcat " .. OUI_TABLE .. " 2>/dev/null")
+		if handle then
+			for line in handle:lines() do
+				local prefix, vendor = line:match("^(%x%x%x%x%x%x)\t(.+)$")
+				if prefix and wanted[prefix] then found[prefix] = vendor end
+			end
+			handle:close()
+		end
+	end
+	local out = {}
+	for _, mac in ipairs(macs) do
+		local hex = mac:gsub("[^%x]", ""):upper()
+		local first = tonumber(hex:sub(1, 2), 16) or 0
+		out[#out + 1] = {
+			mac = mac,
+			vendor = found[hex:sub(1, 6)] or "",
+			random = (first % 4 >= 2),
+			multicast = (first % 2 == 1),
+			broadcast = (hex == "FFFFFFFFFFFF")
+		}
+	end
+	return out
+end
+
 local verb = arg[1]
 
 if verb == "status" and #arg == 1 then
@@ -3355,6 +3392,16 @@ elseif verb == "job" and arg[2] == "delete" and #arg == 3 then
 	respond(true, state)
 elseif verb == "report" and arg[2] == "list" and #arg == 2 then
 	respond(true, list_reports())
+elseif verb == "oui" and #arg >= 2 and #arg <= 33 then
+	local macs = {}
+	for i = 2, #arg do
+		local m = arg[i]
+		if not m:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") and not m:match("^%x%x%x%x%x%x%x%x%x%x%x%x$") then
+			respond(false, nil, "Invalid MAC address", "INVALID_MAC")
+		end
+		macs[#macs + 1] = m
+	end
+	respond(true, oui_lookup(macs))
 elseif verb == "report" and arg[2] == "view" and #arg == 3 then
 	if not valid_report_id(arg[3]) then respond(false, nil, "Invalid report ID", "INVALID_REPORT_ID") end
 	local content, truncated = read_limited(REPORT_ROOT .. "/" .. arg[3] .. ".txt", MAX_CAPTURE)

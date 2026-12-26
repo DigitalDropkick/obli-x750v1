@@ -1450,11 +1450,21 @@
 		});
 		var cells = document.getElementById('ddk-radar') && document.getElementById('ddk-radar')._cells;
 		if (cells && cells.length) input.value = cells[0].bssid;
+		var hint = h('p', { class: 'ddk-muted' }, '');
+		input.addEventListener('change', function () {
+			var hex = input.value.replace(/[^0-9a-fA-F]/g, '').toLowerCase();
+			if (hex.length !== 12) { hint.textContent = ''; return; }
+			exec(['oui', hex]).then(function (r) {
+				var v = r && r[0];
+				hint.textContent = v ? (v.vendor || (v.random ? 'Randomized MAC (no vendor)' : 'Unknown vendor')) : '';
+			}).catch(function () {});
+		});
 		var target = h(
 			'div',
 			{},
 			h('p', { class: 'ddk-muted' }, 'Access point BSSID to deauthenticate. Leave the client blank to target all clients.'),
-			input
+			input,
+			hint
 		);
 		var modal = showModal('Wi-Fi handshake capture', target, [
 			button('Start', 'ddk-button-primary', function () {
@@ -1467,6 +1477,46 @@
 				wifiHandshakeFlow(bssid, bssid);
 			})
 		]);
+	}
+
+	async function showClientsList() {
+		var log = h('pre', { class: 'ddk-job-output' }, 'Reading connected clients…');
+		showModal('Connected clients', h('div', {}, log));
+		try {
+			var schema = await exec(['action', 'describe', 'wireless.survey']);
+			var ifaceField = (schema.fields || []).filter(function (f) { return f.name === 'interface'; })[0];
+			var ifaces = (ifaceField && ifaceField.options || []).map(function (o) { return o.value; });
+			var lines = [];
+			for (var i = 0; i < ifaces.length; i++) {
+				var prep = await exec(['action', 'prepare', 'wireless.survey', structuredEnvelope({ interface: ifaces[i], operation: 'stations' })]);
+				var job = await exec(['job', 'start', prep.prepared_id]);
+				var st = null;
+				for (var k = 0; k < 20; k++) {
+					await sleep(1000);
+					st = await exec(['job', 'status', job.id]);
+					if (TERMINAL_JOB.indexOf(st.status) >= 0) break;
+				}
+				var text = (st && st.stdout) || '';
+				var macs = [];
+				text.split('\n').forEach(function (line) {
+					var m = line.match(/Station\s+([0-9a-fA-F:]{17})/);
+					if (m) macs.push(m[1].toLowerCase());
+				});
+				if (!macs.length) continue;
+				var vendors = await exec(['oui'].concat(macs.map(function (m) { return m.replace(/:/g, ''); })));
+				macs.forEach(function (mac, idx) {
+					var v = vendors[idx] || {};
+					var sig = '';
+					var re = new RegExp('Station\\s+' + mac.replace(/:/g, ':') + '[\\s\\S]{0,400}?signal:\\s*(-?\\d+)', 'i');
+					var sm = text.match(re);
+					if (sm) sig = ' · ' + sm[1] + ' dBm';
+					lines.push(mac + ' — ' + (v.vendor || (v.random ? 'randomized MAC' : 'unknown vendor')) + sig + ' (' + ifaces[i] + ')');
+				});
+			}
+			log.textContent = lines.length ? lines.join('\n') : 'No connected clients on any radio.';
+		} catch (error) {
+			log.textContent = 'Client lookup failed: ' + error.message;
+		}
 	}
 
 	async function radarCellDialog(cell) {
@@ -1484,15 +1534,15 @@
 			h(
 				'p',
 				{ class: 'ddk-muted' },
-				'BSSID ' + cell.bssid + ' · Channel ' + cell.channel + ' · ' + cell.rssi + ' dBm'
+				'BSSID ' + cell.bssid + (cell.vendor ? ' (' + cell.vendor + ')' : cell.random ? ' (randomized MAC)' : '') +
+					' · Channel ' + cell.channel + ' · ' + cell.rssi + ' dBm'
 			),
 			button('Hold & capture this channel', 'ddk-button ddk-button-primary', function () {
 				if (byId['wireless.monitor'])
 					launchAction(byId['wireless.monitor'].action, byId['wireless.monitor'].module, { channel: 0 });
 			}),
 			button('List our connected clients', 'ddk-button', function () {
-				if (byId['wireless.survey'])
-					launchAction(byId['wireless.survey'].action, byId['wireless.survey'].module, { operation: 'stations' });
+				showClientsList();
 			}),
 			button('Capture handshake (deauth + listen)', 'ddk-button ddk-button-primary', function () {
 				wifiHandshakeFlow(cell.bssid, cell.essid || cell.bssid);
@@ -1569,6 +1619,17 @@
 			cells = cells.filter(function (c) {
 				return c.rssi > -120;
 			});
+			if (cells.length) {
+				try {
+					var vendors = await exec(['oui'].concat(cells.map(function (c) { return c.bssid.replace(/:/g, ''); })));
+					(vendors || []).forEach(function (v, i) {
+						if (cells[i] && v) {
+							cells[i].vendor = v.vendor || '';
+							cells[i].random = !!v.random;
+						}
+					});
+				} catch (e) {}
+			}
 			canvas._cells = cells;
 			canvas._cx = cx;
 			canvas._cy = cy;
@@ -1586,6 +1647,7 @@
 				ctx.fillStyle = '#e8eef7';
 				ctx.font = '10px sans-serif';
 				ctx.fillText((c.essid || c.bssid) + ' ' + c.rssi + ' dBm', c.x + 8, c.y - 4);
+				if (c.vendor) ctx.fillText(c.vendor.slice(0, 22), c.x + 8, c.y + 8);
 			});
 			if (note)
 				note.textContent =
