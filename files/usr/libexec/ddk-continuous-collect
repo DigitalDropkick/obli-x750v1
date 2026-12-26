@@ -1,0 +1,87 @@
+#!/bin/sh
+# Continuous wireless collection: find every AP in range, then cycle through
+# their channels one at a time, saving a capture per channel per round until
+# stopped. The radio's own AP is taken down while collecting and restored on exit.
+# Usage: ddk-continuous-collect PHY DWELL_SECONDS OUTPUT_MANIFEST
+set -u
+phy="$1"
+dwell="${2:-20}"
+manifest="$3"
+dir="$(dirname "$manifest")"
+mkdir -p "$dir"
+
+radio=""
+real="$(readlink -f "/sys/class/ieee80211/$phy/device" 2>/dev/null || true)"
+for r in radio0 radio1 radio2; do
+	p="$(uci -q get "wireless.$r.path" 2>/dev/null || true)"
+	[ -n "$p" ] || continue
+	case "$real" in */"$p") radio="$r"; break ;; esac
+done
+
+mon="ddkcc$$"
+tp=""
+cleanup() {
+	[ -n "$tp" ] && kill "$tp" 2>/dev/null
+	iw dev "$mon" del 2>/dev/null
+	[ -n "$radio" ] && ubus call network.wireless up '{"device":"'"$radio"'"}' >/dev/null 2>&1
+	echo "Stopped. Radio restored."
+	exit 0
+}
+trap cleanup TERM INT EXIT
+
+if [ -n "$radio" ]; then
+	echo "Stopping $radio (AP) so the radio can hop channels"
+	ubus call network.wireless down '{"device":"'"$radio"'"}' >/dev/null 2>&1
+	sleep 3
+fi
+iw phy "$phy" interface add "$mon" type monitor 2>/dev/null || { echo "Cannot create a monitor interface on $phy"; exit 1; }
+ip link set "$mon" up
+sleep 1
+
+scan_aps() {
+	iw dev "$mon" scan 2>/dev/null | awk '
+		/^BSS /{bss=$2; sub(/\(.*/,"",bss)}
+		/^\tfreq:/{f=$2}
+		/^\tSSID:/{ssid=substr($0, index($0,"SSID:")+6); if (f!="") {ch=(f<3000)?int((f-2407)/5):int((f-5000)/5); print ch "\t" bss "\t" ssid; f=""}}
+	' | sort -n -k1,1 -u
+}
+
+echo "Scanning for access points…"
+aps="$(scan_aps)"
+if [ -z "$aps" ]; then
+	echo "No access points found; retrying in 10 s"
+	sleep 10
+	aps="$(scan_aps)"
+fi
+channels="$(printf '%s\n' "$aps" | awk -F'\t' 'NF>=2 && $1>0 {print $1}' | sort -n -u)"
+if [ -z "$channels" ]; then
+	echo "No access points found on $phy; nothing to collect."
+	exit 1
+fi
+echo "Access points found:"
+printf '%s\n' "$aps" | awk -F'\t' '{printf "  channel %s  %s  %s\n", $1, $2, $3}'
+
+round=0
+while :; do
+	round=$((round + 1))
+	for ch in $channels; do
+		labels="$(printf '%s\n' "$aps" | awk -F'\t' -v c="$ch" '$1==c {printf "%s%s", (n++?",":""), $3 " (" $2 ")"}')"
+		file="ap-ch${ch}-r${round}.pcap"
+		iw dev "$mon" set channel "$ch" 2>/dev/null
+		sleep 1
+		echo "Round $round channel $ch ($labels) — capturing ${dwell}s → $file"
+		tcpdump -i "$mon" -s 0 -U -G "$dwell" -W 1 -w "$dir/$file" 2>/dev/null &
+		tp=$!
+		wait "$tp" 2>/dev/null
+		tp=""
+		size="$(wc -c < "$dir/$file" 2>/dev/null || echo 0)"
+		printf '%s\t%s\t%s\t%s\n' "$file" "$ch" "$labels" "$size" >> "$manifest"
+		echo "Saved $file ($size bytes)"
+	done
+	if [ $((round % 3)) -eq 0 ]; then
+		echo "Rescanning for new access points…"
+		aps="$(scan_aps)"
+		newch="$(printf '%s\n' "$aps" | awk -F'\t' 'NF>=2 && $1>0 {print $1}' | sort -n -u)"
+		[ -n "$newch" ] && channels="$newch"
+	fi
+done

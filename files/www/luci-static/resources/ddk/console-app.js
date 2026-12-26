@@ -1511,6 +1511,47 @@
 		}
 	}
 
+	async function saveArtifactToDir(job, artifact, dir) {
+		try {
+			var body = new URLSearchParams({ sessionid: config.session, path: '/overlay/ddk-field-console/artifacts/' + job.id + '/' + artifact.name, filename: artifact.name });
+			var res = await fetch(config.download, { method: 'POST', body: body, credentials: 'same-origin' });
+			if (!res.ok) throw new Error('HTTP ' + res.status);
+			var fh = await dir.getFileHandle(artifact.name, { create: true });
+			var w = await fh.createWritable();
+			await w.write(await res.blob());
+			await w.close();
+		} catch (e) { say('Save failed for ' + artifact.name + ': ' + e.message); }
+	}
+	async function startContinuous() {
+		var dir = null;
+		if (window.showDirectoryPicker) {
+			try { dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'ddk-collect' }); }
+			catch (e) { if (e && e.name === 'AbortError') return; }
+		}
+		if (!dir) say('No folder picked (the folder picker needs Chrome or Edge on the HTTPS console page). Files stay on the router.');
+		var phy = await phyPromise;
+		if (!phy) { say('No radio available'); return; }
+		var job = await startAction('wireless.continuous', { phy: phy, dwell: 20 }, null, function () { say('Continuous collection stopped.'); });
+		if (!job) return;
+		say('Continuous collection started: ' + job.id + (dir ? ' — saving to folder ' + dir.name : ''));
+		var last = {}, saved = {};
+		var timer = setInterval(async function () {
+			try {
+				var st = await exec(['job', 'status', job.id]);
+				var files = (st.live_artifacts || []).concat(st.artifacts || []);
+				for (var i = 0; i < files.length; i++) {
+					var f = files[i];
+					if (saved[f.name] || !f.size) continue;
+					if (last[f.name] !== f.size) { last[f.name] = f.size; continue; }
+					saved[f.name] = true;
+					if (dir) await saveArtifactToDir(st, f, dir);
+					say('Saved ' + f.name + ' (' + f.size + ' bytes)' + (dir ? ' → ' + dir.name : ''));
+				}
+				if (st.status !== 'running' && st.status !== 'queued') clearInterval(timer);
+			} catch (e) { /* keep polling */ }
+		}, 5000);
+	}
+
 	async function wifiApMenu() {
 		var body = h('div', {});
 		showModal('Wi-Fi handshake capture', body);
@@ -1551,7 +1592,8 @@
 			});
 			view(h('div', {}, h('p', { class: 'ddk-muted' }, cells.length + ' access points from the last survey. Pick one.'), list,
 				button('Scan for access points', 'ddk-button-secondary', scan),
-				button('Wordlists', 'ddk-button-secondary', showWordlists)));
+				button('Wordlists', 'ddk-button-secondary', showWordlists),
+				button('Continuous collection', 'ddk-button-secondary', startContinuous)));
 		}
 		function renderAp(c) {
 			var log = h('pre', { class: 'ddk-job-output' }, '');
@@ -1616,16 +1658,14 @@
 				var s3 = h('div', {},
 					h('h4', {}, 'Step 3 — Deauth & capture the reconnect'),
 					button('Deauth & capture reconnect', 'ddk-button-primary', async function () {
-						if (!state.captureJob) { say('Start listening first.'); return; }
 						var phy = await phyPromise;
 						if (!phy) { say('No radio available'); return; }
-						await startAction('wireless.deauth', { phy: phy, channel: 0, ap: c.bssid, client: state.client || '00:00:00:00:00:00', count: 10 }, null, async function () {
-							say('Deauth finished; keeping the capture open 15 s for the reconnect…');
-							await sleep(15000);
-							await exec(['job', 'stop', state.captureJob]);
-							say('Capture stopped.');
-							draw();
-						});
+						if (state.captureJob) { try { await exec(['job', 'stop', state.captureJob]); } catch (e) {} state.captureJob = null; }
+						var ch = Number(c.channel || 0) || 1;
+						say('Stopping the radio AP, tuning to channel ' + ch + ', deauthing ' + c.bssid + '…');
+						await startAction('wireless.handshake', { phy: phy, channel: ch, ap: c.bssid, client: state.client || '', seconds: 20 },
+							function (job) { state.captureJob = job.id; draw(); },
+							function () { say('Handshake capture finished.'); draw(); });
 					})
 				);
 				var s4 = h('div', {},

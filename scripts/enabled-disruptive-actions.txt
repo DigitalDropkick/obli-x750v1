@@ -28,3 +28,5 @@ forensics.debug_server
 cellular.profile
 storage.clone
 wireless.deauth
+wireless.handshake
+wireless.continuous

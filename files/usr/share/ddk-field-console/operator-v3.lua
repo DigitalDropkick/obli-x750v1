@@ -274,6 +274,35 @@ define("wireless.monitor","Wireless monitor capture","SECURITY",{"/usr/sbin/tcpd
 	p.artifacts={artifact("wireless.pcap",o.capture_mib*1048576,"wireless_capture")};p.artifacts[1].content_type="application/vnd.tcpdump.pcap";return a
 end)
 
+define("wireless.handshake","Capture a WPA handshake (channel-aware deauth + capture)","DISRUPTIVE",{"/usr/libexec/ddk-handshake-capture"},common({
+	live("phy","Radio","wireless_phys"),integer("channel","Access point channel",1,1,196),
+	text("ap","Access point BSSID","00:00:00:00:00:00","mac"),
+	text("client","Client address (optional)","","optional_mac"),
+	integer("seconds","Seconds to wait for reconnect",20,5,300)
+}),function(o,c,p)
+	local radio;for _,item in ipairs(c.wireless_phys or {}) do if item.value==o.phy then radio=item end end
+	assert(radio,"Select a current wireless radio")
+	local function mac(v,label) assert(v:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$"),label.." must be a MAC address");return v:lower() end
+	local ap=mac(o.ap,"Access point");assert(ap~="00:00:00:00:00:00","Enter the access point MAC")
+	local client=""
+	if o.client~="" then client=mac(o.client,"Client");assert(client~=ap,"Client and access point must differ") end
+	p.resource="wireless-handshake-"..o.phy;p.window=true;p.sensitive=true
+	p.confirm="HANDSHAKE "..ap.." ON CHANNEL "..o.channel
+	p.artifacts={artifact("wireless.pcap",64*1048576,"wireless_capture")};p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
+	return {"/usr/libexec/ddk-handshake-capture",o.phy,tostring(o.channel),ap,client~="" and client or "@EMPTY@",tostring(o.seconds),"@ARTIFACT@/wireless.pcap"}
+end)
+
+define("wireless.continuous","Continuous collection (cycle every access point)","DISRUPTIVE",{"/usr/libexec/ddk-continuous-collect"},common({
+	live("phy","Radio","wireless_phys"),integer("dwell","Seconds per channel",20,5,120)
+}),function(o,c,p)
+	local radio;for _,item in ipairs(c.wireless_phys or {}) do if item.value==o.phy then radio=item end end
+	assert(radio,"Select a current wireless radio")
+	p.resource="wireless-continuous-"..o.phy;p.window=true;p.sensitive=true
+	p.confirm="CONTINUOUS COLLECTION "..o.phy
+	p.artifacts={artifact("continuous.txt",1048576,"text")}
+	return {"/usr/libexec/ddk-continuous-collect",o.phy,tostring(o.dwell),"@ARTIFACT@/continuous.txt"}
+end)
+
 define("wireless.deauth","Deauthenticate a client","DISRUPTIVE",{"/usr/sbin/aireplay-ng"},common({
 	live("phy","Radio","wireless_phys"),integer("channel","Channel (0 = keep current shared channel)",0,0,196),
 	text("ap","Access point BSSID","00:00:00:00:00:00","mac"),

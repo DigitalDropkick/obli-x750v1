@@ -119,6 +119,24 @@
 			requires: 'Select the interface or target for this job. Use an endpoint you manage for active tests.',
 			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
 		},
+		'wireless.handshake': {
+			name: 'Capture a WPA handshake',
+			summary: 'Take the radio off its AP, tune to the target channel, deauth and capture the reconnect.',
+			output: 'Wireless PCAP with the handshake',
+			module: 'wireless-diagnostics',
+			group: 'network',
+			requires: 'Select the radio, the access point channel and BSSID. The radio AP is restored when the job ends.',
+			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
+		},
+		'wireless.continuous': {
+			name: 'Continuous collection',
+			summary: 'Find every access point in range and cycle through their channels, saving a capture per channel until stopped.',
+			output: 'One PCAP per channel per round',
+			module: 'wireless-diagnostics',
+			group: 'network',
+			requires: 'Select the radio and seconds per channel. The radio AP is restored when the job stops.',
+			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
+		},
 		'wireless.deauth': {
 			name: 'Deauthenticate a client',
 			summary: 'Send bounded deauthentication frames to one client on a selected AP.',

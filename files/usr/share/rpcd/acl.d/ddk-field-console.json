@@ -22,6 +22,8 @@
 				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/wireless-decrypted.pcap": [ "read" ],
 				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/decrypted.pcap": [ "read" ],
 				"/overlay/ddk-field-console/wordlists/*": [ "read" ],
+				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/ap-ch*.pcap": [ "read" ],
+				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/continuous.txt": [ "read" ],
 				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/wireless-corrupt.pcap": [ "read" ],
 				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/ftdi-eeprom.bin": [ "read" ],
 				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/ftdi-backup.bin": [ "read" ],
