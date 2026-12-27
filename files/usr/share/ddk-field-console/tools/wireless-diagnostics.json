@@ -40,6 +40,14 @@
    "enabled": true
   },
   {
+   "id": "wireless.target_capture",
+   "label": "Channel-locked AP or client capture",
+   "class": "DISRUPTIVE",
+   "execution": "job",
+   "parameter_schema": "operator-v1",
+   "enabled": true
+  },
+  {
    "id": "wireless.file_analysis",
    "label": "Wireless capture analysis",
    "class": "SECURITY",

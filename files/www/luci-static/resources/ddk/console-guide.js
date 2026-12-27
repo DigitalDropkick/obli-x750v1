@@ -128,6 +128,15 @@
 			requires: 'Select the radio, the access point channel and BSSID. The radio AP is restored when the job ends.',
 			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
 		},
+		'wireless.target_capture': {
+			name: 'Channel-locked AP or client capture',
+			summary: 'Take the radio off its AP, lock the target channel and collect only the selected AP or AP/client traffic until stopped.',
+			output: 'Wireless PCAP saved on the router',
+			module: 'wireless-diagnostics',
+			group: 'network',
+			requires: 'Select the radio, access point channel and BSSID. Optionally select one client. The radio AP is restored when the job ends.',
+			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
+		},
 		'wireless.continuous': {
 			name: 'Continuous all-band collection',
 			summary: 'Cycle every usable radio through every supported channel, including empty channels, saving a capture per radio and channel until stopped.',

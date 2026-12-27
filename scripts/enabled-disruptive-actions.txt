@@ -29,4 +29,5 @@ cellular.profile
 storage.clone
 wireless.deauth
 wireless.handshake
+wireless.target_capture
 wireless.continuous

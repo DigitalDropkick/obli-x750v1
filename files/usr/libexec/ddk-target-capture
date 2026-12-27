@@ -1,0 +1,49 @@
+#!/bin/sh
+# Channel-locked AP or AP/client capture. The radio AP is restored on exit.
+# Usage: ddk-target-capture PHY CHANNEL BSSID CLIENT|@EMPTY@ OUTPUT_PCAP
+set -u
+phy="$1"
+channel="$2"
+bssid="$3"
+client="$4"
+out="$5"
+[ "$client" = "@EMPTY@" ] && client=""
+dir="$(dirname "$out")"
+mkdir -p "$dir"
+
+radio=""
+real="$(readlink -f "/sys/class/ieee80211/$phy/device" 2>/dev/null || true)"
+for r in radio0 radio1 radio2; do
+	p="$(uci -q get "wireless.$r.path" 2>/dev/null || true)"
+	[ -n "$p" ] || continue
+	case "$real" in */"$p") radio="$r"; break ;; esac
+done
+
+mon="ddkt$$"
+tp=""
+cleanup() {
+	[ -n "$tp" ] && kill "$tp" 2>/dev/null
+	[ -n "$tp" ] && wait "$tp" 2>/dev/null
+	iw dev "$mon" del 2>/dev/null
+	[ -n "$radio" ] && ubus call network.wireless up '{"device":"'"$radio"'"}' >/dev/null 2>&1
+	exit 0
+}
+trap cleanup TERM INT EXIT
+
+if [ -n "$radio" ]; then
+	echo "Stopping $radio (AP) to lock channel $channel"
+	ubus call network.wireless down '{"device":"'"$radio"'"}' >/dev/null 2>&1
+	sleep 3
+fi
+iw phy "$phy" interface add "$mon" type monitor 2>/dev/null || { echo "Cannot create a monitor interface on $phy"; exit 1; }
+ip link set "$mon" up
+sleep 1
+iw dev "$mon" set channel "$channel" 2>/dev/null
+filter="wlan host $bssid"
+[ -n "$client" ] && filter="$filter and wlan host $client"
+echo "Capturing $filter on $mon channel $channel"
+tcpdump -i "$mon" -s 0 -U -w "$out" "$filter" 2>/dev/null &
+tp=$!
+wait "$tp"
+size="$(wc -c < "$out" 2>/dev/null || echo 0)"
+echo "Capture saved: $out ($size bytes)"

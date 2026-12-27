@@ -274,6 +274,24 @@ define("wireless.monitor","Wireless monitor capture","SECURITY",{"/usr/sbin/tcpd
 	p.artifacts={artifact("wireless.pcap",o.capture_mib*1048576,"wireless_capture")};p.artifacts[1].content_type="application/vnd.tcpdump.pcap";return a
 end)
 
+define("wireless.target_capture","Channel-locked AP or client capture","DISRUPTIVE",{"/usr/libexec/ddk-target-capture"},common({
+	live("phy","Radio","wireless_phys"),integer("channel","Access point channel",1,1,196),
+	text("ap","Access point BSSID","00:00:00:00:00:00","mac"),
+	text("client","Client address (optional)","","optional_mac")
+}),function(o,c,p)
+	local radio;for _,item in ipairs(c.wireless_phys or {}) do if item.value==o.phy then radio=item end end
+	assert(radio,"Select a current wireless radio")
+	local function mac(v,label) assert(v:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$"),label.." must be a MAC address");return v:lower() end
+	local ap=mac(o.ap,"Access point");assert(ap~="00:00:00:00:00:00","Enter the access point MAC")
+	assert(tonumber(ap:sub(1,2),16)%2==0,"Access point must be a unicast MAC address")
+	local client=""
+	if o.client~="" then client=mac(o.client,"Client");assert(client~=ap,"Client and access point must differ");assert(tonumber(client:sub(1,2),16)%2==0,"Client must be a unicast MAC address") end
+	p.resource="wireless-target-"..o.phy;p.window=true;p.sensitive=true
+	p.confirm="TARGET CAPTURE "..ap.." ON CHANNEL "..o.channel
+	p.artifacts={artifact("wireless.pcap",o.output_mib*1048576,"wireless_capture")};p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
+	return {"/usr/libexec/ddk-target-capture",o.phy,tostring(o.channel),ap,client~="" and client or "@EMPTY@","@ARTIFACT@/wireless.pcap"}
+end)
+
 define("wireless.handshake","Capture a WPA handshake (channel-aware deauth + capture)","DISRUPTIVE",{"/usr/libexec/ddk-handshake-capture"},common({
 	live("phy","Radio","wireless_phys"),integer("channel","Access point channel",1,1,196),
 	text("ap","Access point BSSID","00:00:00:00:00:00","mac"),
@@ -826,7 +844,7 @@ define("forensics.debug_server","Attach a GDB debugger","DISRUPTIVE",{"/usr/bin/
 end)
 
 -- Transfers and recovery should finish naturally unless the operator sets a deadline.
-for _,id in ipairs({"storage.ddrescue","android.operator","serial.console","automation.mqtt_subscribe","camera.video","can.capture","wireless.monitor","monitoring.bandwidth","capture.ring","serial.transfer","monitoring.resources","forensics.trace","cases.export","gps.session","forensics.debug_server","storage.clone"}) do
+for _,id in ipairs({"storage.ddrescue","android.operator","serial.console","automation.mqtt_subscribe","camera.video","can.capture","wireless.monitor","wireless.target_capture","monitoring.bandwidth","capture.ring","serial.transfer","monitoring.resources","forensics.trace","cases.export","gps.session","forensics.debug_server","storage.clone"}) do
 	for _,f in ipairs(M.actions[id].fields) do if f.name=="duration" then f.default=0 end end
 end
 

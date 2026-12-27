@@ -1,0 +1,15 @@
+local m=dofile("files/usr/share/ddk-field-console/operator-v3.lua")
+local c={wireless_phys={{value="phy0",label="phy0 / shared channel",active=true}}}
+local function plan(o) return m.prepare("wireless.target_capture",o,c) end
+local p,e=plan({phy="phy0",channel=6,ap="38:94:ed:eb:59:82",client="",duration=0,output_mib=64})
+assert(p,e)
+assert(p.argv[1]=="/usr/libexec/ddk-target-capture")
+assert(p.argv[2]=="phy0" and p.argv[3]=="6" and p.argv[4]=="38:94:ed:eb:59:82")
+assert(p.argv[5]=="@EMPTY@" and p.argv[6]=="@ARTIFACT@/wireless.pcap")
+assert(p.resource=="wireless-target-phy0")
+assert(p.artifacts[1].name=="wireless.pcap" and p.artifacts[1].max_size==64*1048576)
+local q=assert(plan({phy="phy0",channel=36,ap="38:94:ED:EB:59:82",client="F0:9E:4A:4F:2A:68",duration=0,output_mib=16}))
+assert(q.argv[4]=="38:94:ed:eb:59:82" and q.argv[5]=="f0:9e:4a:4f:2a:68")
+assert(not plan({phy="phy0",channel=6,ap="00:00:00:00:00:00",client="",duration=0,output_mib=16}),"zero AP rejected")
+assert(not plan({phy="phy0",channel=6,ap="38:94:ed:eb:59:82",client="38:94:ed:eb:59:82",duration=0,output_mib=16}),"AP==client rejected")
+print("DDK_WIRELESS_TARGET_CAPTURE_OK: AP and AP/client channel-locked capture")
