@@ -610,6 +610,8 @@ python3 scripts/test-compare-range.py
 python3 scripts/test-device-session.py
 python3 scripts/test-rollback.py
 python3 scripts/test-input-sealer.py
+python3 scripts/test-field-evidence.py
+python3 scripts/test-continuous-all-channels.py
 python3 scripts/test-usbip.py
 
 node --test scripts/test-console-guide.cjs

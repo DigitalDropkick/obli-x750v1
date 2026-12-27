@@ -129,12 +129,12 @@
 			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
 		},
 		'wireless.continuous': {
-			name: 'Continuous collection',
-			summary: 'Find every access point in range and cycle through their channels, saving a capture per channel until stopped.',
-			output: 'One PCAP per channel per round',
+			name: 'Continuous all-band collection',
+			summary: 'Cycle every usable radio through every supported channel, including empty channels, saving a capture per radio and channel until stopped.',
+			output: 'One PCAP per radio, frequency and channel per round',
 			module: 'wireless-diagnostics',
 			group: 'network',
-			requires: 'Select the radio and seconds per channel. The radio AP is restored when the job stops.',
+			requires: 'Choose seconds per channel. Independent radios collect concurrently and each radio AP is restored when the job stops.',
 			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
 		},
 		'wireless.deauth': {

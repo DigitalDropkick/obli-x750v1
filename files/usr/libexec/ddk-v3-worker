@@ -33,6 +33,55 @@ local runtime, options = metadata.native_runtime or {}, metadata.options or {}
 local pid, handles, output, final_outcome = nil, {}, nil, nil
 local private_values, private_paths = {}, {}
 local helper_run, adb_owned, interactive_input, monitor_interface, debug_resume
+local ring_previous, ring_active_name, segment_sealed = {}, nil, {}
+
+local function seal_live_segment(name)
+	local child = n.fork()
+	if not child then return false end
+	if child == 0 then
+		n.setsid()
+		local null = n.open("/dev/null", "r+")
+		n.dup(null, n.stdin); n.dup(null, n.stdout); n.dup(null, n.stderr); null:close()
+		n.exec("/usr/libexec/ddk-input-sealer","segment",id,name)
+		os.exit(127)
+	end
+	local done, reason, code = n.waitpid(child)
+	return done == child and reason == "exited" and code == 0
+end
+
+local function seal_segment_once(name, stat)
+	local signature = tostring(stat.size) .. ":" .. tostring(stat.mtime)
+	if segment_sealed[name] == signature then return true end
+	local sealed = seal_live_segment(name)
+	if sealed then segment_sealed[name] = signature end
+	return sealed
+end
+
+local function poll_live_segments()
+	if metadata.action_id == "capture.ring" then
+		local current = {}
+		for _, definition in ipairs(metadata.artifacts or {}) do
+			local name = definition.name
+			local stat = name and fs.lstat(root .. "/" .. name)
+			if stat and stat.type == "reg" and stat.size > 0 then current[name] = { size = stat.size, mtime = stat.mtime } end
+		end
+		local next_active = policy.ring_active(current, ring_previous, ring_active_name)
+		if next_active ~= ring_active_name and next_active then segment_sealed[next_active] = nil end
+		for _, name in ipairs(policy.ring_completed(current, next_active)) do seal_segment_once(name, current[name]) end
+		ring_previous, ring_active_name = current, next_active
+	elseif metadata.action_id == "wireless.continuous" then
+		local manifests = { read(root .. "/continuous.txt", 1048576) }
+		for name in (fs.dir(root) or function() end) do
+			if name:match("^continuous%-phy%d+[.]txt$") then manifests[#manifests + 1] = read(root .. "/" .. name, 1048576) end
+		end
+		for _, manifest in ipairs(manifests) do
+			for _, name in ipairs(policy.continuous_segments(manifest)) do
+				local stat = fs.lstat(root .. "/" .. name)
+				if stat and stat.type == "reg" and stat.size > 0 then seal_segment_once(name, stat) end
+			end
+		end
+	end
+end
 local function stop_child()
 	if not pid then return end
 	-- Only the group created by this worker is signalled; no global pidof/killall.
@@ -460,6 +509,7 @@ local function run()
 			end
 		end
 		if outcome then break end
+		poll_live_segments()
 		local space = fs.statvfs("/overlay")
 		if space and space.bavail * space.bsize < 104857600 then outcome = "stopped"; break end
 		if os.time() ~= last_refresh then
@@ -476,6 +526,7 @@ local function run()
 		n.nanosleep(0, 200000000)
 	end
 	stop_child()
+	poll_live_segments()
 	if not outcome then
 		outcome = "failed"
 		for _, code in ipairs(runtime.success_codes or {0}) do if exit_code == code then outcome = "complete" end end

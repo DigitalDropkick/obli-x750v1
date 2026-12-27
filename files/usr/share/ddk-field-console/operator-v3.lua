@@ -292,15 +292,13 @@ define("wireless.handshake","Capture a WPA handshake (channel-aware deauth + cap
 	return {"/usr/libexec/ddk-handshake-capture",o.phy,tostring(o.channel),ap,client~="" and client or "@EMPTY@",tostring(o.seconds),"@ARTIFACT@/wireless.pcap"}
 end)
 
-define("wireless.continuous","Continuous collection (cycle every access point)","DISRUPTIVE",{"/usr/libexec/ddk-continuous-collect"},common({
-	live("phy","Radio","wireless_phys"),integer("dwell","Seconds per channel",20,5,120)
+define("wireless.continuous","Continuous all-band all-channel collection","DISRUPTIVE",{"/usr/libexec/ddk-continuous-collect"},common({
+	integer("dwell","Seconds per channel",20,5,120)
 }),function(o,c,p)
-	local radio;for _,item in ipairs(c.wireless_phys or {}) do if item.value==o.phy then radio=item end end
-	assert(radio,"Select a current wireless radio")
-	p.resource="wireless-continuous-"..o.phy;p.window=true;p.sensitive=true
-	p.confirm="CONTINUOUS COLLECTION "..o.phy
+	p.resource="wireless-continuous-all";p.window=true;p.sensitive=true
+	p.confirm="CONTINUOUS ALL-BAND ALL-CHANNEL COLLECTION"
 	p.artifacts={artifact("continuous.txt",1048576,"text")}
-	return {"/usr/libexec/ddk-continuous-collect",o.phy,tostring(o.dwell),"@ARTIFACT@/continuous.txt"}
+	return {"/usr/libexec/ddk-continuous-collect","all",tostring(o.dwell),"@ARTIFACT@/continuous.txt"}
 end)
 
 define("wireless.deauth","Deauthenticate a client","DISRUPTIVE",{"/usr/sbin/aireplay-ng"},common({

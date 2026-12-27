@@ -12,6 +12,51 @@ function M.artifact_valid(stat, maximum, preserve_partial)
 		(stat.size <= maximum or preserve_partial == true)
 end
 
+local function ring_index(name)
+	return type(name) == "string" and tonumber(name:match("^capture[.]pcap(%d+)$")) or nil
+end
+
+local function ring_latest(current)
+	local selected
+	for name in pairs(current) do
+		if ring_index(name) and (not selected or ring_index(name) > ring_index(selected)) then selected = name end
+	end
+	return selected
+end
+
+function M.ring_active(current, previous, active)
+	if active and current[active] then
+		local candidate
+		for name, stat in pairs(current) do
+			local before = previous[name]
+			if name ~= active and ring_index(name) and (not before or before.size ~= stat.size or before.mtime ~= stat.mtime) then
+				if not candidate or stat.mtime > current[candidate].mtime or
+				   (stat.mtime == current[candidate].mtime and ring_index(name) > ring_index(candidate)) then candidate = name end
+			end
+		end
+		return candidate or active
+	end
+	return ring_latest(current)
+end
+
+function M.ring_completed(current, active)
+	local result = {}
+	for name in pairs(current) do
+		if name ~= active and ring_index(name) then result[#result + 1] = name end
+	end
+	table.sort(result, function(a, b) return ring_index(a) < ring_index(b) end)
+	return result
+end
+
+function M.continuous_segments(manifest)
+	local result = {}
+	for line in tostring(manifest or ""):gmatch("[^\n]+") do
+		local name = line:match("^([^	]+)	")
+		if name and (name:match("^ap%-ch%d+%-r%d+[.]pcap$") or name:match("^phy%d+%-f%d+%-ch%d+%-r%d+[.]pcap$")) then result[#result + 1] = name end
+	end
+	return result
+end
+
 function M.availability(schema, exists)
 	local native = type(schema.native) == "table" and schema.native or {}
 	local executables = native.executables or { native.executable }

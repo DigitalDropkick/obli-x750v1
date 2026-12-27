@@ -2353,6 +2353,21 @@ local function remove_artifact_tree(job_id)
 	return remove_owned_tree(root, root)
 end
 
+local function seal_field_evidence(job_id)
+	if not valid_job_id(job_id) then return false end
+	local pid = nixio.fork()
+	if not pid then return false end
+	if pid == 0 then
+		nixio.setsid()
+		local null = nixio.open("/dev/null", "r+")
+		nixio.dup(null, nixio.stdin); nixio.dup(null, nixio.stdout); nixio.dup(null, nixio.stderr); null:close()
+		nixio.exec("/usr/libexec/ddk-input-sealer","receipt",job_id)
+		os.exit(127)
+	end
+	local done, reason, code = nixio.waitpid(pid)
+	return done == pid and reason == "exited" and code == 0
+end
+
 local function remove_tree(path)
 	local job_id = path:match("^/tmp/ddk/jobs/(job%-%d+%-%d+)$")
 	if not job_id then return false end
@@ -2431,7 +2446,7 @@ local function job_state(job_id)
 			end
 		end
 	end
-	return {
+	local result = {
 		id = job_id,
 		saved = saved,
 		status = status,
@@ -2445,6 +2460,8 @@ local function job_state(job_id)
 		stdout_truncated = stdout_truncated,
 		stderr_truncated = stderr_truncated
 	}
+	if runtime_policy.terminal(status) then seal_field_evidence(job_id) end
+	return result
 end
 
 local function job_process_active(job_id)
@@ -2483,21 +2500,23 @@ local function cleanup_transient()
 				end
 				if declared_active and not active then
 					write_file(path .. "/status", "failed\n")
+					state = "failed"
 					local handle = io.open(path .. "/stderr", "ab")
 					if handle then handle:write("The recorded DDK worker is no longer active; stale job state was recovered.\n"); handle:close() end
 				end
+				local evidence_sealed = not runtime_policy.terminal(state) or seal_field_evidence(name)
 				local mtime = stat and stat.mtime or now
-				if not active and now - mtime > JOB_MAX_AGE then
+				if not active and evidence_sealed and now - mtime > JOB_MAX_AGE then
 					remove_tree(path)
 				else
-					retained[#retained + 1] = { name = name, mtime = mtime, active = active }
+					retained[#retained + 1] = { name = name, mtime = mtime, active = active, evidence_sealed = evidence_sealed }
 				end
 			end
 		end
 	end
 	table.sort(retained, function(a, b) return a.mtime > b.mtime end)
 	for index = MAX_RETAINED_JOBS + 1, #retained do
-		if not retained[index].active then remove_tree(JOB_ROOT .. "/" .. retained[index].name) end
+		if not retained[index].active and retained[index].evidence_sealed then remove_tree(JOB_ROOT .. "/" .. retained[index].name) end
 	end
 
 	iterator = fs.dir(ARTIFACT_ROOT)
@@ -3202,6 +3221,7 @@ local function delete_job(job_id)
 	if not valid_job_id(job_id) then return nil, "Invalid DDK job ID" end
 	local state = job_state(job_id)
 	if not state or not runtime_policy.terminal(state.status) or job_process_active(job_id) then return nil, "Only stopped or completed jobs may be deleted" end
+	if not seal_field_evidence(job_id) then return nil, "Unable to seal field evidence before deletion" end
 	local key, owner = "save-" .. job_id, "probe-" .. os.time() .. "-" .. nixio.getpid()
 	if not acquire_lock(key, owner) then return nil, "This job is being saved or deleted" end
 	remove_owned_tree(SAVED_ROOT .. "/" .. job_id, SAVED_ROOT .. "/" .. job_id)

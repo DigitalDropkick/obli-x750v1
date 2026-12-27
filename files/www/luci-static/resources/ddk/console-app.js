@@ -1530,9 +1530,7 @@
 			catch (e) { if (e && e.name === 'AbortError') return; }
 		}
 		if (!dir) say('No folder picked (the folder picker needs Chrome or Edge on the HTTPS console page). Files stay on the router.');
-		var phy = await phyPromise;
-		if (!phy) { say('No radio available'); return; }
-		var job = await startAction('wireless.continuous', { phy: phy, dwell: 20 }, null, function () { say('Continuous collection stopped.'); });
+		var job = await startAction('wireless.continuous', { dwell: 20 }, null, function () { say('Continuous collection stopped.'); });
 		if (!job) return;
 		say('Continuous collection started: ' + job.id + (dir ? ' — saving to folder ' + dir.name : ''));
 		var last = {}, saved = {};

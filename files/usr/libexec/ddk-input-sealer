@@ -1,6 +1,257 @@
 #!/usr/bin/python3
-"""Hash one reserved DDK input independently of the HTTP request timeout."""
-import hashlib,json,os,pathlib,re,stat,sys,time
+"""Hash reserved inputs and seal terminal jobs as durable field evidence."""
+import hashlib,json,os,pathlib,re,shutil,stat,sys,time
+
+RECEIPT_JOB_ROOT = pathlib.Path('/tmp/ddk/jobs')
+RECEIPT_SAVED_ROOT = pathlib.Path('/overlay/ddk-field-console/saved')
+RECEIPT_ARTIFACT_ROOT = pathlib.Path('/overlay/ddk-field-console/artifacts')
+RECEIPT_OUTBOX_ROOT = pathlib.Path('/overlay/ddk-field-console/field-evidence/v1')
+RECEIPT_VERSION_PATH = pathlib.Path('/usr/share/ddk-field-console/VERSION')
+RECEIPT_ATTACHMENT_LIMIT = 16 * 1024 * 1024
+RECEIPT_OUTBOX_ENTRY_LIMIT = 256
+RECEIPT_OUTBOX_BYTE_LIMIT = 256 * 1024 * 1024
+RECEIPT_MAX_BYTES = 256 * 1024
+RECEIPT_MIN_FREE_BYTES = 104857600
+
+def receipt_outbox_usage():
+    entries, total = 0, 0
+    if not RECEIPT_OUTBOX_ROOT.exists():
+        return entries, total
+    for path in RECEIPT_OUTBOX_ROOT.iterdir():
+        if path.is_dir():
+            if re.fullmatch(r'[0-9a-f]{64}', path.name):
+                entries = entries + 1
+            for child in path.rglob('*'):
+                if child.is_file():
+                    total = total + child.stat().st_size
+    return entries, total
+
+def receipt_overflow(reason):
+    body = json.dumps({'schema': 'field-evidence-health/v1', 'source': 'x750',
+                       'overflow': True, 'reason': reason, 'updated_at': int(time.time())})
+    temporary = RECEIPT_OUTBOX_ROOT / ('.health-' + str(os.getpid()))
+    temporary.write_text(body)
+    temporary.chmod(0o600)
+    temporary.replace(RECEIPT_OUTBOX_ROOT / 'health.json')
+
+def acknowledge_envelope(envelope_id):
+    if not re.fullmatch(r'[0-9a-f]{64}', envelope_id):
+        raise ValueError('Invalid field evidence envelope ID')
+    destination = RECEIPT_OUTBOX_ROOT / envelope_id
+    if destination.is_symlink():
+        destination.unlink()
+    elif destination.is_dir():
+        shutil.rmtree(destination)
+    elif destination.exists():
+        destination.unlink()
+
+def seal_segment(identifier, name):
+    if not re.fullmatch(r'job-[0-9]+-[0-9]+', identifier):
+        raise ValueError('Invalid job ID')
+    directory = RECEIPT_JOB_ROOT / identifier
+    status = (directory / 'status').read_text().strip()
+    if status not in {'running', 'stopping', 'complete', 'stopped', 'failed'}:
+        raise ValueError('Live segment job is not active')
+    metadata = json.loads((directory / 'metadata.json').read_text())
+    action = metadata.get('action_id')
+    if metadata.get('id') != identifier:
+        raise ValueError('Invalid job metadata')
+    if action == 'capture.ring' and re.fullmatch(r'capture[.]pcap([0-9]+)', name):
+        index = int(re.fullmatch(r'capture[.]pcap([0-9]+)', name).group(1))
+        segment = {'name': name, 'index': index}
+    elif action == 'wireless.continuous' and re.fullmatch(r'phy([0-9]+)-f([0-9]+)-ch([0-9]+)-r([0-9]+)[.]pcap', name):
+        match = re.fullmatch(r'phy([0-9]+)-f([0-9]+)-ch([0-9]+)-r([0-9]+)[.]pcap', name)
+        segment = {'name': name, 'index': int(match.group(4)), 'phy': 'phy' + match.group(1),
+                   'frequency': int(match.group(2)), 'channel': int(match.group(3)), 'round': int(match.group(4))}
+    elif action == 'wireless.continuous' and re.fullmatch(r'ap-ch([0-9]+)-r([0-9]+)[.]pcap', name):
+        match = re.fullmatch(r'ap-ch([0-9]+)-r([0-9]+)[.]pcap', name)
+        segment = {'name': name, 'index': int(match.group(2)), 'channel': int(match.group(1)), 'round': int(match.group(2))}
+    else:
+        raise ValueError('Invalid live segment action or name')
+    source = RECEIPT_ARTIFACT_ROOT / identifier / name
+    before = source.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_size <= 0:
+        raise ValueError('Live segment is absent or empty')
+    digest = hashlib.sha256()
+    with source.open('rb') as handle:
+        for block in iter(lambda: handle.read(1048576), b''):
+            digest.update(block)
+    after = source.lstat()
+    if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
+        raise ValueError('Live segment changed during sealing')
+    sha256 = digest.hexdigest()
+    envelope_id = hashlib.sha256(('field-evidence/v1\0x750\0' + identifier + '\0' + name + '\0' + sha256).encode()).hexdigest()
+    destination = RECEIPT_OUTBOX_ROOT / envelope_id
+    if (destination / 'receipt.json').is_file():
+        return
+    RECEIPT_OUTBOX_ROOT.mkdir(parents=True, exist_ok=True)
+    outbox_entries, outbox_bytes = receipt_outbox_usage()
+    if outbox_entries >= RECEIPT_OUTBOX_ENTRY_LIMIT:
+        receipt_overflow('entry_ceiling')
+        raise ValueError('Field evidence outbox entry ceiling reached')
+    if shutil.disk_usage(RECEIPT_OUTBOX_ROOT).free < RECEIPT_MIN_FREE_BYTES + RECEIPT_MAX_BYTES:
+        receipt_overflow('free_space')
+        raise ValueError('Field evidence outbox free-space reserve reached')
+    staging = RECEIPT_OUTBOX_ROOT / ('.next-' + str(os.getpid()))
+    staging.mkdir()
+    attached_bytes = 0
+    try:
+        availability = 'remote'
+        if before.st_size <= RECEIPT_ATTACHMENT_LIMIT and outbox_bytes + before.st_size <= RECEIPT_OUTBOX_BYTE_LIMIT and shutil.disk_usage(RECEIPT_OUTBOX_ROOT).free - before.st_size >= RECEIPT_MIN_FREE_BYTES:
+            attached = staging / 'artifacts' / name
+            attached.parent.mkdir(exist_ok=True)
+            shutil.copyfile(source, attached)
+            attached.chmod(0o600)
+            attached_bytes = before.st_size
+            availability = 'attached'
+        observed = metadata.get('created_at')
+        if not isinstance(observed, int):
+            observed = int(identifier.split('-')[1])
+        segment['order'] = before.st_mtime_ns
+        receipt = {
+            'schema': 'field-evidence/v1',
+            'envelope_id': envelope_id,
+            'source': {'type': 'x750', 'id': 'x750', 'action_id': action,
+                       'collector_version': RECEIPT_VERSION_PATH.read_text().strip()},
+            'job': {'id': identifier, 'state': status, 'partial': True},
+            'segment': segment,
+            'time': {'observed_at': observed, 'started_at': observed,
+                     'ended_at': int(before.st_mtime), 'clock_quality': 'unknown'},
+            'summary': {'kind': 'live_segment_receipt'},
+            'artifacts': [{'name': name, 'kind': 'pcap', 'content_type': 'application/vnd.tcpdump.pcap',
+                           'size': before.st_size, 'sha256': sha256, 'availability': availability}],
+            'privacy': {'options': True, 'stdout': True, 'location': True, 'payload': True},
+        }
+        body = json.dumps(receipt, sort_keys=True, separators=(',', ':'))
+        body_bytes = len(body.encode())
+        if body_bytes > RECEIPT_MAX_BYTES:
+            raise ValueError('Field evidence receipt exceeds 256 KiB')
+        if outbox_bytes + attached_bytes + body_bytes > RECEIPT_OUTBOX_BYTE_LIMIT:
+            receipt_overflow('byte_ceiling')
+            raise ValueError('Field evidence outbox byte ceiling reached')
+        if shutil.disk_usage(RECEIPT_OUTBOX_ROOT).free - body_bytes < RECEIPT_MIN_FREE_BYTES:
+            receipt_overflow('free_space')
+            raise ValueError('Field evidence outbox free-space reserve reached')
+        (staging / 'receipt.json').write_text(body)
+        (staging / 'receipt.json').chmod(0o600)
+        staging.rename(destination)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging)
+
+def drain_continuous_segments(identifier):
+    root = RECEIPT_ARTIFACT_ROOT / identifier
+    manifests = [root / 'continuous.txt']
+    if root.is_dir():
+        manifests.extend(path for path in root.glob('continuous-phy*.txt') if re.fullmatch(r'continuous-phy[0-9]+[.]txt', path.name))
+    for manifest in manifests:
+        if not manifest.is_file() or manifest.stat().st_size > 1048576:
+            continue
+        for line in manifest.read_text(errors='replace').splitlines():
+            name = line.split('\t', 1)[0]
+            if re.fullmatch(r'ap-ch[0-9]+-r[0-9]+[.]pcap', name) or re.fullmatch(r'phy[0-9]+-f[0-9]+-ch[0-9]+-r[0-9]+[.]pcap', name):
+                seal_segment(identifier, name)
+
+def seal_receipt(identifier):
+    if not re.fullmatch(r'job-[0-9]+-[0-9]+', identifier):
+        raise ValueError('Invalid job ID')
+    envelope_id = hashlib.sha256(('field-evidence/v1\0x750\0' + identifier).encode()).hexdigest()
+    destination = RECEIPT_OUTBOX_ROOT / envelope_id
+    if (destination / 'receipt.json').is_file():
+        return
+    directory = RECEIPT_JOB_ROOT / identifier
+    if not (directory / 'status').is_file():
+        directory = RECEIPT_SAVED_ROOT / identifier
+    status = (directory / 'status').read_text().strip()
+    if status not in {'complete', 'stopped', 'failed'}:
+        raise ValueError('Job is not terminal')
+    metadata = json.loads((directory / 'metadata.json').read_text())
+    action = metadata.get('action_id')
+    if metadata.get('id') != identifier or not isinstance(action, str) or not action:
+        raise ValueError('Invalid job metadata')
+    if action == 'wireless.continuous':
+        drain_continuous_segments(identifier)
+    observed = metadata.get('created_at')
+    if not isinstance(observed, int):
+        observed = int(identifier.split('-')[1])
+    RECEIPT_OUTBOX_ROOT.mkdir(parents=True, exist_ok=True)
+    outbox_entries, outbox_bytes = receipt_outbox_usage()
+    if outbox_entries >= RECEIPT_OUTBOX_ENTRY_LIMIT:
+        receipt_overflow('entry_ceiling')
+        raise ValueError('Field evidence outbox entry ceiling reached')
+    if shutil.disk_usage(RECEIPT_OUTBOX_ROOT).free < RECEIPT_MIN_FREE_BYTES + RECEIPT_MAX_BYTES:
+        receipt_overflow('free_space')
+        raise ValueError('Field evidence outbox free-space reserve reached')
+    staging = RECEIPT_OUTBOX_ROOT / ('.next-' + str(os.getpid()))
+    staging.mkdir()
+    try:
+        artifacts = []
+        partial_artifact = False
+        attached_bytes = 0
+        runtime = metadata.get('native_runtime')
+        sensitive = isinstance(runtime, dict) and runtime.get('sensitive') is True
+        for definition in metadata.get('artifacts') or []:
+            if not isinstance(definition, dict):
+                continue
+            name = definition.get('name')
+            if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]+', name) or '..' in name:
+                continue
+            item = {'name': name, 'kind': definition.get('kind') or 'operator_artifact',
+                    'content_type': definition.get('content_type') or 'application/octet-stream',
+                    'size': None, 'sha256': None, 'availability': 'expired'}
+            source = (RECEIPT_ARTIFACT_ROOT / identifier if definition.get('storage') == 'extroot' else directory) / name
+            before = source.lstat() if source.exists() else None
+            if before and stat.S_ISREG(before.st_mode) and before.st_size > 0:
+                digest = hashlib.sha256()
+                with source.open('rb') as handle:
+                    for block in iter(lambda: handle.read(1048576), b''):
+                        digest.update(block)
+                availability = 'remote'
+                if before.st_size <= RECEIPT_ATTACHMENT_LIMIT and attached_bytes + before.st_size <= RECEIPT_ATTACHMENT_LIMIT and outbox_bytes + attached_bytes + before.st_size <= RECEIPT_OUTBOX_BYTE_LIMIT and shutil.disk_usage(RECEIPT_OUTBOX_ROOT).free - before.st_size >= RECEIPT_MIN_FREE_BYTES and not sensitive:
+                    attached = staging / 'artifacts' / name
+                    attached.parent.mkdir(exist_ok=True)
+                    shutil.copyfile(source, attached)
+                    attached.chmod(0o600)
+                    attached_bytes = attached_bytes + before.st_size
+                    availability = 'attached'
+                after = source.lstat()
+                if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
+                    raise ValueError('Artifact changed during sealing')
+                item.update(size=before.st_size, sha256=digest.hexdigest(), availability=availability)
+                maximum = definition.get('max_size')
+                if isinstance(maximum, (int, float)) and before.st_size > maximum:
+                    partial_artifact = True
+            if item['availability'] == 'expired':
+                partial_artifact = True
+            artifacts.append(item)
+        receipt = {
+            'schema': 'field-evidence/v1',
+            'envelope_id': envelope_id,
+            'source': {'type': 'x750', 'id': 'x750', 'action_id': action,
+                       'collector_version': RECEIPT_VERSION_PATH.read_text().strip()},
+            'job': {'id': identifier, 'state': status, 'partial': status != 'complete' or partial_artifact},
+            'time': {'observed_at': observed, 'started_at': observed,
+                     'ended_at': int((directory / 'status').stat().st_mtime), 'clock_quality': 'unknown'},
+            'summary': {'kind': 'generic_job_receipt'},
+            'artifacts': artifacts,
+            'privacy': {'options': True, 'stdout': True, 'location': True, 'payload': True},
+        }
+        body = json.dumps(receipt, sort_keys=True, separators=(',', ':'))
+        body_bytes = len(body.encode())
+        if body_bytes > RECEIPT_MAX_BYTES:
+            raise ValueError('Field evidence receipt exceeds 256 KiB')
+        if outbox_bytes + attached_bytes + body_bytes > RECEIPT_OUTBOX_BYTE_LIMIT:
+            receipt_overflow('byte_ceiling')
+            raise ValueError('Field evidence outbox byte ceiling reached')
+        if shutil.disk_usage(RECEIPT_OUTBOX_ROOT).free - body_bytes < RECEIPT_MIN_FREE_BYTES:
+            receipt_overflow('free_space')
+            raise ValueError('Field evidence outbox free-space reserve reached')
+        (staging / 'receipt.json').write_text(body)
+        (staging / 'receipt.json').chmod(0o600)
+        staging.rename(destination)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging)
 
 def seal(identifier):
     if not re.fullmatch(r'upload-[0-9]+-[0-9]+-[0-9]+',identifier): raise ValueError('Invalid input ID')
@@ -35,5 +286,13 @@ def seal(identifier):
 
 if __name__=='__main__':
     os.umask(0o077)
-    if len(sys.argv)!=2: raise SystemExit(64)
-    seal(sys.argv[1])
+    if len(sys.argv)==3 and sys.argv[1]=='receipt':
+        seal_receipt(sys.argv[2])
+    elif len(sys.argv)==3 and sys.argv[1]=='ack':
+        acknowledge_envelope(sys.argv[2])
+    elif len(sys.argv)==4 and sys.argv[1]=='segment':
+        seal_segment(sys.argv[2], sys.argv[3])
+    elif len(sys.argv)==2:
+        seal(sys.argv[1])
+    else:
+        raise SystemExit(64)
