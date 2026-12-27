@@ -1,0 +1,19 @@
+<%
+	local dispatcher = require "luci.dispatcher"
+	local util = require "luci.util"
+	local session = tostring(dispatcher.context.authsession or "")
+	if not session:match("^[a-fA-F0-9]+$") then session = "" end
+%><!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+	<meta name="color-scheme" content="dark">
+	<meta name="referrer" content="no-referrer">
+	<title>RouterDash</title>
+	<style>html,body,iframe{margin:0;width:100%;height:100%;overflow:hidden;border:0;background:#01050b}iframe{display:block}</style>
+</head>
+<body>
+	<iframe src="/luci-static/resources/ddk/routerdash.html?session=<%=util.pcdata(session)%>" title="RouterDash" allow="fullscreen"></iframe>
+</body>
+</html>

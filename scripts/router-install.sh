@@ -100,6 +100,7 @@ DDK_USB_TOPOLOGY="$source_root/usr/share/ddk-field-console/usb-topology.lua" lua
 DDK_PYTHON_ROOT="$source_root" python3 -c 'import ast,os,pathlib; root=pathlib.Path(os.environ["DDK_PYTHON_ROOT"]); [ast.parse((root/"usr/libexec"/name).read_text()) for name in ["ddk-device-session","ddk-usbip-client","ddk-modbus-client","ddk-compare-range","ddk-input-sealer"]]'
 DDK_IDENTITY_FILE="$source_root/usr/share/ddk-field-console/usb-identity.lua" lua -e 'assert(loadfile(os.getenv("DDK_IDENTITY_FILE")))'
 DDK_TEMPLATE_FILE="$source_root/usr/lib/lua/luci/view/ddk/shell.htm" lua -e 'local parser = require "luci.template.parser"; assert(parser.parse(os.getenv("DDK_TEMPLATE_FILE")))'
+DDK_TEMPLATE_FILE="$source_root/usr/lib/lua/luci/view/ddk/routerdash.htm" lua -e 'local parser = require "luci.template.parser"; assert(parser.parse(os.getenv("DDK_TEMPLATE_FILE")))'
 sh -n "$source_root/usr/libexec/ddk-job-worker"
 sh -n "$source_root/usr/libexec/ddk-apple-worker"
 sh -n "$source_root/usr/libexec/ddk-phase3-worker"
