@@ -2,10 +2,14 @@
 """Synthetic terminal-job fixtures for the durable field-evidence/v1 sealer."""
 import hashlib
 import json
+import os
 import pathlib
 import shutil
+import signal
+import struct
 import subprocess
 import tempfile
+import time
 import unittest
 
 
@@ -87,6 +91,52 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
             self.ack(malformed, ok=False)
             self.assertTrue((second / 'receipt.json').is_file())
 
+    def test_wireless_monitor_streams_packet_safe_segments_before_stop(self):
+        self.fixture(action='wireless.monitor', status='running')
+        source = self.artifacts / 'job-1789330000-123' / 'wireless.pcap'
+        source.parent.mkdir(parents=True)
+        header = struct.pack('<IHHIIII', 0xA1B2C3D4, 2, 4, 0, 0, 65535, 127)
+        packets = [bytes([index + 1]) * 60 for index in range(4)]
+        records = [struct.pack('<IIII', 100 + index, 0, len(packet), len(packet)) + packet
+                   for index, packet in enumerate(packets)]
+        source.write_bytes(header + b''.join(records))
+        limited_worker = self.root / 'ddk-input-sealer-small-segments'
+        limited_worker.write_text(self.worker.read_text().replace(
+            'RECEIPT_ATTACHMENT_LIMIT = 16 * 1024 * 1024',
+            'RECEIPT_ATTACHMENT_LIMIT = 128'))
+        process = subprocess.Popen(
+            ['python3', str(limited_worker), 'monitor', 'job-1789330000-123'],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline and not self.receipts():
+                if process.poll() is not None:
+                    break
+                time.sleep(0.05)
+            running_receipts = [json.loads(path.read_text()) for path in self.receipts()]
+            self.assertTrue(running_receipts, process.stderr.read() if process.poll() is not None else 'no live segment')
+            self.assertIsNone(process.poll(), 'monitor segmenter exited before the capture stopped')
+            self.assertTrue(all(item['artifacts'][0]['availability'] == 'attached'
+                                for item in running_receipts))
+        finally:
+            if process.poll() is None:
+                process.send_signal(signal.SIGTERM)
+            stdout, stderr = process.communicate(timeout=15)
+        self.assertEqual(process.returncode, 0, stderr)
+        segments = sorted((json.loads(path.read_text()) for path in self.receipts()),
+                          key=lambda item: item['segment']['index'])
+        self.assertGreaterEqual(len(segments), 2)
+        streamed = []
+        for item in segments:
+            self.assertEqual(item['job']['id'], 'job-1789330000-123')
+            self.assertEqual(item['job']['state'], 'running')
+            self.assertEqual(item['artifacts'][0]['availability'], 'attached')
+            payload = (self.outbox / item['envelope_id'] / 'artifacts' /
+                       item['segment']['name']).read_bytes()
+            self.assertEqual(payload[:24], header)
+            streamed.append(payload[24:])
+        self.assertEqual(b''.join(streamed), b''.join(records))
+
     def test_terminal_continuous_job_drains_unsealed_radio_segments(self):
         self.fixture(action='wireless.continuous', status='stopped', metadata={'native_runtime': {'sensitive': True}})
         directory = self.artifacts / 'job-1789330000-123'
@@ -137,7 +187,14 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
         self.assertIn('continuous%-phy', source)
         self.assertIn('local function poll_live_segments()', source)
         self.assertIn('poll_live_segments()', source)
-        self.assertIn('stop_child()\n\tpoll_live_segments()', source)
+        self.assertIn('stop_child()\n\tstop_monitor_segments()\n\tpoll_live_segments()', source)
+
+    def test_common_worker_runs_monitor_segmenter_until_final_packet(self):
+        source = (pathlib.Path(__file__).resolve().parents[1] / 'files/usr/libexec/ddk-v3-worker').read_text()
+        self.assertIn('local function start_monitor_segments()', source)
+        self.assertIn('n.exec("/usr/libexec/ddk-input-sealer","monitor",id)', source)
+        self.assertIn('local function stop_monitor_segments()', source)
+        self.assertIn('stop_child()\n\tstop_monitor_segments()', source)
 
     def test_live_segment_retry_and_wraparound_are_ordered_and_idempotent(self):
         self.fixture(action='capture.ring', status='running', metadata={'artifacts': [{'name': 'capture.pcap0', 'kind': 'pcap', 'content_type': 'application/vnd.tcpdump.pcap', 'storage': 'extroot', 'max_size': 1024}]})
@@ -280,8 +337,9 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
         source = (pathlib.Path(__file__).resolve().parents[1] / 'files/usr/libexec/ddk-console').read_text()
         self.assertIn('local function seal_field_evidence(job_id)', source)
         self.assertIn('nixio.exec("/usr/libexec/ddk-input-sealer","receipt",job_id)', source)
-        self.assertIn('if runtime_policy.terminal(status) then seal_field_evidence(job_id) end', source)
-        self.assertIn('local evidence_sealed = not runtime_policy.terminal(state) or seal_field_evidence(name)', source)
+        self.assertNotIn('if runtime_policy.terminal(status) then seal_field_evidence(job_id) end', source)
+        self.assertIn('local evidence_sealed = not runtime_policy.terminal(state)', source)
+        self.assertIn('if not active and not evidence_sealed and now - mtime > JOB_MAX_AGE then', source)
         self.assertIn('if not active and evidence_sealed and now - mtime > JOB_MAX_AGE then', source)
         self.assertIn('if not retained[index].active and retained[index].evidence_sealed then remove_tree', source)
         self.assertIn('if not seal_field_evidence(job_id) then return nil, "Unable to seal field evidence before deletion" end', source)

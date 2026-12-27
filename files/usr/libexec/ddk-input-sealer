@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Hash reserved inputs and seal terminal jobs as durable field evidence."""
-import hashlib,json,os,pathlib,re,shutil,stat,sys,time
+import hashlib,json,os,pathlib,re,shutil,signal,stat,struct,sys,time
 
 RECEIPT_JOB_ROOT = pathlib.Path('/tmp/ddk/jobs')
 RECEIPT_SAVED_ROOT = pathlib.Path('/overlay/ddk-field-console/saved')
@@ -66,6 +66,9 @@ def seal_segment(identifier, name):
     elif action == 'wireless.continuous' and re.fullmatch(r'ap-ch([0-9]+)-r([0-9]+)[.]pcap', name):
         match = re.fullmatch(r'ap-ch([0-9]+)-r([0-9]+)[.]pcap', name)
         segment = {'name': name, 'index': int(match.group(2)), 'channel': int(match.group(1)), 'round': int(match.group(2))}
+    elif action == 'wireless.monitor' and re.fullmatch(r'wireless-f([0-9]{6})[.]pcap', name):
+        match = re.fullmatch(r'wireless-f([0-9]{6})[.]pcap', name)
+        segment = {'name': name, 'index': int(match.group(1))}
     else:
         raise ValueError('Invalid live segment action or name')
     source = RECEIPT_ARTIFACT_ROOT / identifier / name
@@ -138,6 +141,121 @@ def seal_segment(identifier, name):
     finally:
         if staging.exists():
             shutil.rmtree(staging)
+
+def monitor_segments(identifier):
+    """Stream a growing monitor PCAP as independently readable packet-safe segments."""
+    if not re.fullmatch(r'job-[0-9]+-[0-9]+', identifier):
+        raise ValueError('Invalid job ID')
+    directory = RECEIPT_JOB_ROOT / identifier
+    metadata = json.loads((directory / 'metadata.json').read_text())
+    if metadata.get('id') != identifier or metadata.get('action_id') != 'wireless.monitor':
+        raise ValueError('Invalid monitor segment job')
+    source = RECEIPT_ARTIFACT_ROOT / identifier / 'wireless.pcap'
+    final = False
+    def finish(_signum, _frame):
+        nonlocal final
+        final = True
+    signal.signal(signal.SIGTERM, finish)
+    signal.signal(signal.SIGINT, finish)
+    descriptor = None
+    output = None
+    header = None
+    endian = None
+    snaplen = None
+    offset = 24
+    index = 1
+    segment_size = 24
+
+    def close_segment():
+        nonlocal output, segment_size
+        if output is None:
+            return
+        name = output.name
+        output.close()
+        output = None
+        if segment_size > 24:
+            seal_segment(identifier, pathlib.Path(name).name)
+        segment_size = 24
+
+    try:
+        while True:
+            if descriptor is None:
+                try:
+                    descriptor = os.open(source, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+                    header = os.pread(descriptor, 24, 0)
+                    if len(header) != 24:
+                        os.close(descriptor)
+                        descriptor = None
+                        if final:
+                            return
+                        time.sleep(0.2)
+                        continue
+                    magic = header[:4]
+                    if magic in (b'\xd4\xc3\xb2\xa1', b'\x4d\x3c\xb2\xa1'):
+                        endian = '<'
+                    elif magic in (b'\xa1\xb2\xc3\xd4', b'\xa1\xb2\x3c\x4d'):
+                        endian = '>'
+                    else:
+                        raise ValueError('Monitor capture is not classic PCAP')
+                    major, minor, _zone, _sigfigs, snaplen, _link = struct.unpack(endian + 'HHIIII', header[4:])
+                    if (major, minor) != (2, 4) or not 1 <= snaplen <= 16 * 1024 * 1024:
+                        raise ValueError('Unsupported monitor PCAP header')
+                except FileNotFoundError:
+                    if final:
+                        return
+                    time.sleep(0.2)
+                    continue
+            if output is None:
+                name = 'wireless-f' + str(index).zfill(6) + '.pcap'
+                path = RECEIPT_ARTIFACT_ROOT / identifier / name
+                output = path.open('xb')
+                output.write(header)
+                output.flush()
+                path.chmod(0o600)
+            record_header = os.pread(descriptor, 16, offset)
+            if len(record_header) == 0:
+                if final:
+                    close_segment()
+                    return
+                time.sleep(0.2)
+                continue
+            if len(record_header) != 16:
+                if final:
+                    close_segment()
+                    return
+                time.sleep(0.2)
+                continue
+            _seconds, _fraction, included, original = struct.unpack(endian + 'IIII', record_header)
+            if included > snaplen or included > original:
+                raise ValueError('Invalid monitor packet header')
+            packet = os.pread(descriptor, included, offset + 16)
+            if len(packet) != included:
+                if final:
+                    close_segment()
+                    return
+                time.sleep(0.2)
+                continue
+            record_size = 16 + included
+            if segment_size > 24 and segment_size + record_size > RECEIPT_ATTACHMENT_LIMIT:
+                close_segment()
+                index += 1
+                continue
+            if segment_size + record_size > RECEIPT_ATTACHMENT_LIMIT:
+                raise ValueError('A single monitor packet exceeds the segment limit')
+            output.write(record_header)
+            output.write(packet)
+            output.flush()
+            segment_size += record_size
+            offset += record_size
+            if segment_size == RECEIPT_ATTACHMENT_LIMIT:
+                close_segment()
+                index += 1
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+        if output is not None:
+            output.close()
+
 
 def drain_continuous_segments(identifier):
     root = RECEIPT_ARTIFACT_ROOT / identifier
@@ -292,6 +410,8 @@ if __name__=='__main__':
         acknowledge_envelope(sys.argv[2])
     elif len(sys.argv)==4 and sys.argv[1]=='segment':
         seal_segment(sys.argv[2], sys.argv[3])
+    elif len(sys.argv)==3 and sys.argv[1]=='monitor':
+        monitor_segments(sys.argv[2])
     elif len(sys.argv)==2:
         seal(sys.argv[1])
     else:

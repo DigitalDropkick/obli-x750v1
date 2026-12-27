@@ -33,7 +33,32 @@ local runtime, options = metadata.native_runtime or {}, metadata.options or {}
 local pid, handles, output, final_outcome = nil, {}, nil, nil
 local private_values, private_paths = {}, {}
 local helper_run, adb_owned, interactive_input, monitor_interface, debug_resume
+local monitor_segmenter
 local ring_previous, ring_active_name, segment_sealed = {}, nil, {}
+
+local function stop_monitor_segments()
+	if not monitor_segmenter then return end
+	n.kill(monitor_segmenter, 15)
+	for _ = 1, 600 do
+		local done = n.waitpid(monitor_segmenter, "nohang")
+		if done and done > 0 then monitor_segmenter = nil; return end
+		n.nanosleep(0, 100000000)
+	end
+	n.kill(monitor_segmenter, 9)
+	n.waitpid(monitor_segmenter)
+	monitor_segmenter = nil
+end
+
+local function start_monitor_segments()
+	if metadata.action_id ~= "wireless.monitor" then return end
+	monitor_segmenter = assert(n.fork(), "Unable to start live capture export")
+	if monitor_segmenter == 0 then
+		local null = n.open("/dev/null", "r+")
+		n.dup(null, n.stdin); n.dup(null, n.stdout); n.dup(null, n.stderr); null:close()
+		n.exec("/usr/libexec/ddk-input-sealer","monitor",id)
+		os.exit(127)
+	end
+end
 
 local function seal_live_segment(name)
 	local child = n.fork()
@@ -95,6 +120,7 @@ local function stop_child()
 end
 local function cleanup()
 	stop_child()
+	stop_monitor_segments()
 	if debug_resume then
 	 local expected=runtime.process_identity;local rest=(fs.readfile("/proc/"..expected.value.."/stat") or ""):match("^%d+ %(.+%) (.*)$");local fields={};for f in (rest or ""):gmatch("%S+") do fields[#fields+1]=f end
 	 if fields[20]==expected.starttime and fs.readlink("/proc/"..expected.value.."/exe")==expected.exe then n.kill(tonumber(expected.value),assert(n.const.SIGCONT)) end
@@ -482,12 +508,17 @@ local function run()
 		n.exec(unpack(command)); os.exit(127)
 	end
 	for _, handle in ipairs(handles) do handle:close() end; handles = {}
+	start_monitor_segments()
 	local deadline, last_refresh, outcome, exit_code = os.time() + duration, 0, nil, nil
 	local pending_input=""
 	while true do
 		local done, reason, code = n.waitpid(pid, "nohang")
 		if done and done > 0 then n.kill(-pid, 15); pid = nil; exit_code = reason == "exited" and code or 128 + (code or 0); break end
 		if fs.stat(dir .. "/stop-request") then outcome = "stopped"; break end
+		if monitor_segmenter then
+			local segmenter_done = n.waitpid(monitor_segmenter, "nohang")
+			if segmenter_done and segmenter_done > 0 then monitor_segmenter = nil; outcome = "failed"; break end
+		end
 		if interactive_input then
 			if pending_input=="" then
 				local queued={};for name in (fs.dir(dir) or function() end) do if name:match("^tx%-%d+%-%d+%-%d+[.]hex$") then queued[#queued+1]=name end end;table.sort(queued)
@@ -526,6 +557,7 @@ local function run()
 		n.nanosleep(0, 200000000)
 	end
 	stop_child()
+	stop_monitor_segments()
 	poll_live_segments()
 	if not outcome then
 		outcome = "failed"

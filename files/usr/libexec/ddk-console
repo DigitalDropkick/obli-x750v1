@@ -2460,7 +2460,6 @@ local function job_state(job_id)
 		stdout_truncated = stdout_truncated,
 		stderr_truncated = stderr_truncated
 	}
-	if runtime_policy.terminal(status) then seal_field_evidence(job_id) end
 	return result
 end
 
@@ -2504,8 +2503,11 @@ local function cleanup_transient()
 					local handle = io.open(path .. "/stderr", "ab")
 					if handle then handle:write("The recorded DDK worker is no longer active; stale job state was recovered.\n"); handle:close() end
 				end
-				local evidence_sealed = not runtime_policy.terminal(state) or seal_field_evidence(name)
 				local mtime = stat and stat.mtime or now
+				local evidence_sealed = not runtime_policy.terminal(state)
+				if not active and not evidence_sealed and now - mtime > JOB_MAX_AGE then
+					evidence_sealed = seal_field_evidence(name)
+				end
 				if not active and evidence_sealed and now - mtime > JOB_MAX_AGE then
 					remove_tree(path)
 				else
@@ -2516,6 +2518,9 @@ local function cleanup_transient()
 	end
 	table.sort(retained, function(a, b) return a.mtime > b.mtime end)
 	for index = MAX_RETAINED_JOBS + 1, #retained do
+		if not retained[index].active and not retained[index].evidence_sealed then
+			retained[index].evidence_sealed = seal_field_evidence(retained[index].name)
+		end
 		if not retained[index].active and retained[index].evidence_sealed then remove_tree(JOB_ROOT .. "/" .. retained[index].name) end
 	end
 
