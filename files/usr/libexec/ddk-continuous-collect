@@ -13,10 +13,26 @@ mkdir -p "$dir"
 [ "$mode" = all ] || { echo "Select all usable radios for continuous collection"; exit 64; }
 
 pids=""
+physes=""
+restore_phy() {
+	phy="$1"
+	radio=""
+	real="$(readlink -f "/sys/class/ieee80211/$phy/device" 2>/dev/null || true)"
+	for r in radio0 radio1 radio2; do
+		p="$(uci -q get "wireless.$r.path" 2>/dev/null || true)"
+		[ -n "$p" ] || continue
+		case "$real" in */"$p") radio="$r"; break ;; esac
+	done
+	iw dev "ddk${phy#phy}$$" del 2>/dev/null || true
+	if [ -n "$radio" ]; then
+		ubus call network.wireless up '{"device":"'"$radio"'"}' >/dev/null 2>&1 || true
+	fi
+}
 cleanup() {
 	trap - TERM INT EXIT
 	for pid in $pids; do kill "$pid" 2>/dev/null || true; done
 	for pid in $pids; do wait "$pid" 2>/dev/null || true; done
+	for phy in $physes; do restore_phy "$phy"; done
 	echo "Stopped. Radios restored."
 	exit 0
 }
@@ -44,10 +60,6 @@ collect_phy() {
 	cleanup_phy() {
 		trap - TERM INT EXIT
 		[ -n "$tp" ] && kill "$tp" 2>/dev/null || true
-		iw dev "$mon" del 2>/dev/null || true
-		if [ -n "$radio" ]; then
-			ubus call network.wireless up '{"device":"'"$radio"'"}' >/dev/null 2>&1 || true
-		fi
 		exit 0
 	}
 	trap cleanup_phy TERM INT EXIT
@@ -86,6 +98,7 @@ found=0
 for path in /sys/class/ieee80211/phy*; do
 	[ -e "$path" ] || continue
 	phy="${path##*/}"
+	physes="$physes $phy"
 	found=1
 	collect_phy "$phy" &
 	pids="$pids $!"
