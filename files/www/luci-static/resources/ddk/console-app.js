@@ -1555,8 +1555,10 @@
 		var body = h('div', {});
 		showModal('Wi-Fi handshake capture', body);
 		function view(node) { replace(body, node); }
+		var collectedCells = [];
 		async function scan() {
 			view(h('p', { class: 'ddk-muted' }, 'Scanning for access points…'));
+			var cells = [];
 			try {
 				var schema = await exec(['action', 'describe', 'wireless.survey']);
 				var ifaceField = (schema.fields || []).filter(function (f) { return f.name === 'interface'; })[0];
@@ -1567,15 +1569,19 @@
 					for (var k = 0; k < 25; k++) {
 						await sleep(1000);
 						var st = await exec(['job', 'status', job.id]);
-						if (TERMINAL_JOB.indexOf(st.status) >= 0) break;
+						if (TERMINAL_JOB.indexOf(st.status) >= 0) {
+							cells.push.apply(cells, parseSurveyCells(jobOutput(st) || ''));
+							break;
+						}
 					}
 				}
 			} catch (e) {}
-			renderList();
+			renderList(cells);
 		}
-		async function renderList() {
+		async function renderList(cells) {
 			view(h('p', { class: 'ddk-muted' }, 'Loading collected access points…'));
-			var cells = await latestSurveyCells();
+			if (!cells || !cells.length) cells = collectedCells.length ? collectedCells : await latestSurveyCells();
+			collectedCells = cells;
 			if (!cells.length) {
 				view(h('div', {}, h('p', { class: 'ddk-muted' }, 'No access points collected yet.'),
 					button('Scan for access points', 'ddk-button-primary', scan)));
