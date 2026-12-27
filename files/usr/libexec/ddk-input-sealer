@@ -8,6 +8,7 @@ RECEIPT_ARTIFACT_ROOT = pathlib.Path('/overlay/ddk-field-console/artifacts')
 RECEIPT_OUTBOX_ROOT = pathlib.Path('/overlay/ddk-field-console/field-evidence/v1')
 RECEIPT_VERSION_PATH = pathlib.Path('/usr/share/ddk-field-console/VERSION')
 RECEIPT_ATTACHMENT_LIMIT = 16 * 1024 * 1024
+RECEIPT_MONITOR_SEGMENT_LIMIT = min(1024 * 1024, RECEIPT_ATTACHMENT_LIMIT)
 RECEIPT_OUTBOX_ENTRY_LIMIT = 256
 RECEIPT_OUTBOX_BYTE_LIMIT = 256 * 1024 * 1024
 RECEIPT_MAX_BYTES = 256 * 1024
@@ -236,18 +237,18 @@ def monitor_segments(identifier):
                 time.sleep(0.2)
                 continue
             record_size = 16 + included
-            if segment_size > 24 and segment_size + record_size > RECEIPT_ATTACHMENT_LIMIT:
+            if segment_size > 24 and segment_size + record_size > RECEIPT_MONITOR_SEGMENT_LIMIT:
                 close_segment()
                 index += 1
                 continue
-            if segment_size + record_size > RECEIPT_ATTACHMENT_LIMIT:
+            if segment_size + record_size > RECEIPT_MONITOR_SEGMENT_LIMIT:
                 raise ValueError('A single monitor packet exceeds the segment limit')
             output.write(record_header)
             output.write(packet)
             output.flush()
             segment_size += record_size
             offset += record_size
-            if segment_size == RECEIPT_ATTACHMENT_LIMIT:
+            if segment_size == RECEIPT_MONITOR_SEGMENT_LIMIT:
                 close_segment()
                 index += 1
     finally:
