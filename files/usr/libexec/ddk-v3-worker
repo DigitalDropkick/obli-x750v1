@@ -625,3 +625,13 @@ if not ok then
 	status("failed"); os.exit(65)
 end
 status(final_outcome or "failed")
+-- Seal field evidence as soon as the job is terminal so MeshDeck can pull it now.
+local sealed = n.fork()
+if sealed == 0 then
+	n.setsid()
+	local null = n.open("/dev/null", "r+")
+	n.dup(null, n.stdin); n.dup(null, n.stdout); n.dup(null, n.stderr); null:close()
+	n.exec("/usr/libexec/ddk-input-sealer", "receipt", id)
+	os.exit(127)
+end
+if sealed then n.waitpid(sealed) end
