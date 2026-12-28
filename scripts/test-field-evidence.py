@@ -313,6 +313,19 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
         self.assertTrue(health['overflow'])
         self.assertTrue((self.jobs / 'job-1789330001-123/status').is_file())
 
+    def test_successful_seal_clears_the_overflow_flag(self):
+        self.worker.write_text(self.worker.read_text().replace('RECEIPT_OUTBOX_ENTRY_LIMIT = 1024', 'RECEIPT_OUTBOX_ENTRY_LIMIT = 1'))
+        self.fixture()
+        self.seal()
+        self.fixture(job_id='job-1789330001-123')
+        self.seal(job_id='job-1789330001-123', ok=False)
+        self.assertTrue(json.loads((self.outbox / 'health.json').read_text())['overflow'])
+        shutil.rmtree(self.receipts()[0].parent)
+        self.seal(job_id='job-1789330001-123')
+        health = json.loads((self.outbox / 'health.json').read_text())
+        self.assertFalse(health['overflow'])
+        self.assertEqual(health['schema'], 'field-evidence-health/v1')
+
     def test_attachment_budget_is_bounded_per_job(self):
         directory = self.fixture(metadata={'artifacts': [
             {'name': 'first.bin', 'kind': 'binary', 'content_type': 'application/octet-stream', 'storage': 'tmp', 'max_size': 16777216},
