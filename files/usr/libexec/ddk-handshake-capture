@@ -87,7 +87,7 @@ while off + 16 <= len(d):
     pkt = d[off:off+incl]; off += incl; n += 1
     if len(pkt) < 4: continue
     rl = struct.unpack('<H', pkt[2:4])[0]
-    if rl < 8 or rl + 24 > len(pkt): continue
+    if rl + 24 > len(pkt): continue
     f = pkt[rl:]
     fc = struct.unpack('<H', f[0:2])[0]
     t = (fc >> 2) & 3; st = (fc >> 4) & 0xf
