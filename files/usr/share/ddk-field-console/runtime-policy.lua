@@ -52,7 +52,7 @@ function M.continuous_segments(manifest)
 	local result = {}
 	for line in tostring(manifest or ""):gmatch("[^\n]+") do
 		local name = line:match("^([^	]+)	")
-		if name and (name:match("^ap%-ch%d+%-r%d+[.]pcap$") or name:match("^phy%d+%-f%d+%-ch%d+%-r%d+[.]pcap$") or name:match("^cycle%-r%d+%-survey%-phy%d+%-ch%d+[.]pcap$") or name:match("^cycle%-r%d+%-ap%d+%-ch%d+[.]pcap$") or name:match("^cycle%-r%d+%-client%d+%-ch%d+[.]pcap$")) then result[#result + 1] = name end
+		if name and (name:match("^ap%-ch%d+%-r%d+[.]pcap$") or name:match("^phy%d+%-f%d+%-ch%d+%-r%d+[.]pcap$") or name:match("^cycle%-r%d+%-survey%-phy%d+%-ch%d+[.]pcap$") or name:match("^cycle%-r%d+%-ap%d+%-ch%d+[.]pcap$") or name:match("^cycle%-r%d+%-client%d+%-ch%d+[.]pcap$") or name:match("^hop%-r%d+%-phy%d+[.]pcap$")) then result[#result + 1] = name end
 	end
 	return result
 end

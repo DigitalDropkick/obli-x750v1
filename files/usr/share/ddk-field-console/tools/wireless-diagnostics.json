@@ -1,92 +1,92 @@
 {
- "id": "wireless-diagnostics",
- "name": "Wi-Fi Diagnostics",
- "category": "Wi-Fi",
- "description": "Wireless surveys, temporary monitor captures, and capture-file analysis.",
- "package_names": [
-  "aircrack-ng",
-  "airmon-ng",
-  "horst",
-  "wavemon",
-  "iw",
-  "iwinfo"
- ],
- "expected_binaries": [
-  "aircrack-ng",
-  "airmon-ng",
-  "horst",
-  "wavemon",
-  "iw",
-  "iwinfo"
- ],
- "required_hardware": [],
- "status_probe": "software",
- "risk_level": "SECURITY",
- "enabled": true,
- "actions": [
-  {
-   "id": "wireless.survey",
-   "class": "INFO",
-   "execution": "job",
-   "parameter_schema": "operator-v1",
-   "enabled": true
-  },
-  {
-   "id": "wireless.monitor",
-   "label": "Wireless monitor capture",
-   "class": "SECURITY",
-   "execution": "job",
-   "parameter_schema": "operator-v1",
-   "enabled": true
-  },
-  {
-   "id": "wireless.target_capture",
-   "label": "Channel-locked AP or client capture",
-   "class": "DISRUPTIVE",
-   "execution": "job",
-   "parameter_schema": "operator-v1",
-   "enabled": true
-  },
-  {
-   "id": "wireless.file_analysis",
-   "label": "Wireless capture analysis",
-   "class": "SECURITY",
-   "execution": "job",
-   "parameter_schema": "operator-v1",
-   "enabled": true
-  },
-  {
-   "id": "wireless.deauth",
-   "label": "Deauthenticate a client",
-   "class": "DISRUPTIVE",
-   "execution": "job",
-   "parameter_schema": "operator-v1",
-   "enabled": true
-  },
-  {
-   "id": "wireless.crack",
-   "label": "Crack and decrypt a capture on this device",
-   "class": "SECURITY",
-   "execution": "job",
-   "parameter_schema": "operator-v1",
-   "enabled": true
-  },
-  {
-   "id": "wireless.handshake",
-   "label": "Capture a WPA handshake (channel-aware deauth + capture)",
-   "class": "DISRUPTIVE",
-   "execution": "job",
-   "parameter_schema": "operator-v1",
-   "enabled": true
-  },
-  {
-   "id": "wireless.continuous",
-   "label": "Continuous collection (cycle every access point)",
-   "class": "DISRUPTIVE",
-   "execution": "job",
-   "parameter_schema": "operator-v1",
-   "enabled": true
-  },
+  "id": "wireless-diagnostics",
+  "name": "Wi-Fi Diagnostics",
+  "category": "Wi-Fi",
+  "description": "Wireless surveys, temporary monitor captures, and capture-file analysis.",
+  "package_names": [
+    "aircrack-ng",
+    "airmon-ng",
+    "horst",
+    "wavemon",
+    "iw",
+    "iwinfo"
+  ],
+  "expected_binaries": [
+    "aircrack-ng",
+    "airmon-ng",
+    "horst",
+    "wavemon",
+    "iw",
+    "iwinfo"
+  ],
+  "required_hardware": [],
+  "status_probe": "software",
+  "risk_level": "SECURITY",
+  "enabled": true,
+  "actions": [
+    {
+      "id": "wireless.survey",
+      "class": "INFO",
+      "execution": "job",
+      "parameter_schema": "operator-v1",
+      "enabled": true
+    },
+    {
+      "id": "wireless.monitor",
+      "label": "Wireless monitor capture",
+      "class": "SECURITY",
+      "execution": "job",
+      "parameter_schema": "operator-v1",
+      "enabled": true
+    },
+    {
+      "id": "wireless.target_capture",
+      "label": "Channel-locked AP or client capture",
+      "class": "DISRUPTIVE",
+      "execution": "job",
+      "parameter_schema": "operator-v1",
+      "enabled": true
+    },
+    {
+      "id": "wireless.file_analysis",
+      "label": "Wireless capture analysis",
+      "class": "SECURITY",
+      "execution": "job",
+      "parameter_schema": "operator-v1",
+      "enabled": true
+    },
+    {
+      "id": "wireless.deauth",
+      "label": "Deauthenticate a client",
+      "class": "DISRUPTIVE",
+      "execution": "job",
+      "parameter_schema": "operator-v1",
+      "enabled": true
+    },
+    {
+      "id": "wireless.crack",
+      "label": "Crack and decrypt a capture on this device",
+      "class": "SECURITY",
+      "execution": "job",
+      "parameter_schema": "operator-v1",
+      "enabled": true
+    },
+    {
+      "id": "wireless.handshake",
+      "label": "Capture a WPA handshake (channel-aware deauth + capture)",
+      "class": "DISRUPTIVE",
+      "execution": "job",
+      "parameter_schema": "operator-v1",
+      "enabled": true
+    },
+    {
+      "id": "wireless.continuous",
+      "label": "Continuous collection (cycle every access point)",
+      "class": "DISRUPTIVE",
+      "execution": "job",
+      "parameter_schema": "operator-v1",
+      "enabled": true
+    },
     {
       "id": "wireless.restore",
       "label": "Restore the Wi-Fi network (both radios back to access points)",
@@ -94,7 +94,23 @@
       "execution": "job",
       "parameter_schema": "operator-v1",
       "enabled": true
+    },
+    {
+      "id": "wireless.hop_capture",
+      "label": "Wide band hop capture: hop every channel on one or both radios",
+      "class": "DISRUPTIVE",
+      "execution": "job",
+      "parameter_schema": "operator-v1",
+      "enabled": true
+    },
+    {
+      "id": "wireless.pmkid",
+      "label": "Active WPA capture (hcxdumptool): PMKIDs and handshakes across channels",
+      "class": "DISRUPTIVE",
+      "execution": "job",
+      "parameter_schema": "operator-v1",
+      "enabled": true
     }
- ],
- "help_text": "Monitor capture adds a job-owned interface and removes it afterward. Shared radios retain their active channel; channel selection is available on an unused radio. Capture-file analysis and decryption use sealed inputs and private keys."
+  ],
+  "help_text": "Monitor capture adds a job-owned interface and removes it afterward. Shared radios retain their active channel; channel selection is available on an unused radio. Capture-file analysis and decryption use sealed inputs and private keys."
 }

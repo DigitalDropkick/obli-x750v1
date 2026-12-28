@@ -330,6 +330,34 @@ define("wireless.cycle_scan","Cycle scan: survey, then each access point and eac
 	return {"/usr/libexec/ddk-cycle-scan",tostring(o.survey_seconds),tostring(o.ap_seconds),tostring(o.client_seconds),"@ARTIFACT@/cycle.txt"}
 end)
 
+define("wireless.hop_capture","Wide band hop capture: hop every channel on one or both radios","DISRUPTIVE",{"/usr/libexec/ddk-hop-capture"},common({
+	choice("phy","Radio",{"both","phy0","phy1"},"both"),
+	integer("dwell_ms","Milliseconds per channel",250,100,2000),
+	integer("segment_seconds","Seconds per segment file",60,10,600)
+}),function(o,c,p)
+	if o.phy~="both" then
+		local found=false;for _,item in ipairs(c.wireless_phys or {}) do if item.value==o.phy then found=true end end
+		assert(found,"Select a current wireless radio")
+	end
+	p.resource="wireless-hop-"..o.phy;p.window=true
+	p.confirm="HOP CAPTURE "..(o.phy=="both" and "BOTH RADIOS" or o.phy).." EVERY CHANNEL "..o.dwell_ms.."ms"
+	p.artifacts={artifact("hop.txt",1048576,"text")}
+	return {"/usr/libexec/ddk-hop-capture",o.phy,tostring(o.dwell_ms),tostring(o.segment_seconds),tostring(o.duration),"@ARTIFACT@/hop.txt"}
+end)
+
+define("wireless.pmkid","Active WPA capture (hcxdumptool): PMKIDs and handshakes across channels","DISRUPTIVE",{"/usr/libexec/ddk-pmkid-capture"},common({
+	live("phy","Radio","wireless_phys"),
+	choice("band","Band",{"both","2g","5g"},"both")
+}),function(o,c,p)
+	local radio;for _,item in ipairs(c.wireless_phys or {}) do if item.value==o.phy then radio=item end end
+	assert(radio,"Select a current wireless radio")
+	p.resource="wireless-pmkid-"..o.phy;p.window=true
+	p.confirm="ACTIVE PMKID + HANDSHAKE CAPTURE ON "..o.phy.." "..o.band
+	p.artifacts={artifact("pmkid.pcapng",268435456,"wireless_capture"),artifact("pmkid.22000",8388608,"text")}
+	p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
+	return {"/usr/libexec/ddk-pmkid-capture",o.phy,o.band,tostring(o.duration),"@ARTIFACT@"}
+end)
+
 define("wireless.restore","Restore the Wi-Fi network (both radios back to access points)","DISRUPTIVE",{"/usr/libexec/ddk-wireless-restore"},common({}),function(o,c,p)
 	p.resource="wireless-restore"
 	return {"/usr/libexec/ddk-wireless-restore"}
@@ -875,7 +903,7 @@ define("forensics.debug_server","Attach a GDB debugger","DISRUPTIVE",{"/usr/bin/
 end)
 
 -- Transfers and recovery should finish naturally unless the operator sets a deadline.
-for _,id in ipairs({"storage.ddrescue","android.operator","serial.console","automation.mqtt_subscribe","camera.video","can.capture","wireless.monitor","wireless.target_capture","wireless.cycle_scan","wireless.crack","wireless.crack705","monitoring.bandwidth","capture.ring","serial.transfer","monitoring.resources","forensics.trace","cases.export","gps.session","forensics.debug_server","storage.clone"}) do
+for _,id in ipairs({"storage.ddrescue","android.operator","serial.console","automation.mqtt_subscribe","camera.video","can.capture","wireless.monitor","wireless.target_capture","wireless.cycle_scan","wireless.hop_capture","wireless.pmkid","wireless.crack","wireless.crack705","monitoring.bandwidth","capture.ring","serial.transfer","monitoring.resources","forensics.trace","cases.export","gps.session","forensics.debug_server","storage.clone"}) do
 	for _,f in ipairs(M.actions[id].fields) do if f.name=="duration" then f.default=0 end end
 end
 

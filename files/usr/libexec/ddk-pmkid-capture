@@ -1,0 +1,85 @@
+#!/bin/sh
+# Active WPA capture with hcxdumptool: solicits PMKIDs and handshakes across
+# channels, then converts the result to hashcat 22000 format.
+# Usage: ddk-pmkid-capture PHY BAND DURATION OUTDIR
+# BAND is 2g, 5g or both. DURATION 0 means until stopped. OUTDIR is @ARTIFACT@.
+set -u
+phy="${1:-phy1}"
+band="${2:-both}"
+duration="${3:-300}"
+out="${4:-/tmp/pmkid-capture}"
+mkdir -p "$out"
+
+radio_of() {
+	real="$(readlink -f "/sys/class/ieee80211/$1/device" 2>/dev/null || true)"
+	for r in radio0 radio1 radio2; do
+		p="$(uci -q get "wireless.$r.path" 2>/dev/null || true)"
+		[ -n "$p" ] || continue
+		case "$real" in */"$p") echo "$r"; return ;; esac
+	done
+}
+radio_down() {
+	r="$(radio_of "$1")"
+	[ -n "$r" ] || return 0
+	ubus call network.wireless down '{"device":"'"$r"'"}' >/dev/null 2>&1
+	sleep 3
+}
+radio_up() {
+	r="$(radio_of "$1")"
+	[ -n "$r" ] || return 0
+	ubus call network.wireless up '{"device":"'"$r"'"}' >/dev/null 2>&1
+}
+
+mon="ddkp$$"
+radio_down "$phy"
+if ! iw phy "$phy" interface add "$mon" type monitor 2>/dev/null; then
+	echo "Cannot create a monitor interface on $phy"
+	radio_up "$phy"
+	exit 1
+fi
+ip link set "$mon" up
+sleep 1
+
+case "$band" in
+	2g) scanlist=2 ;;
+	5g) scanlist=3 ;;
+	*) scanlist=4 ;;
+esac
+pcapng="$out/pmkid.pcapng"
+hash="$out/pmkid.22000"
+log="$out/pmkid-status.log"
+echo "Active capture on $phy ($mon), band $band, scanlist $scanlist, ${duration}s"
+hcxdumptool -i "$mon" -o "$pcapng" -s "$scanlist" -t 2 --enable_status=1 >"$log" 2>&1 &
+hp=$!
+
+finish() {
+	kill "$hp" 2>/dev/null
+	wait "$hp" 2>/dev/null
+	hcxpcapngtool -o "$hash" "$pcapng" >/dev/null 2>&1 || true
+	[ -f "$hash" ] || : > "$hash"
+	pmkid=0; eapol=0; total=0
+	if [ -f "$hash" ]; then
+		pmkid="$(grep -c '^WPA\*01\*' "$hash" 2>/dev/null || true)"
+		eapol="$(grep -c '^WPA\*02\*' "$hash" 2>/dev/null || true)"
+		total="$(grep -c . "$hash" 2>/dev/null || true)"
+	fi
+	printf 'PMKID: %s  EAPOL: %s  hashes: %s\n' "${pmkid:-0}" "${eapol:-0}" "${total:-0}"
+	iw dev "$mon" del 2>/dev/null
+	radio_up "$phy"
+	echo "Stopped. Radio restored."
+}
+cleanup() { trap - TERM INT EXIT; finish; exit 0; }
+trap cleanup TERM INT EXIT
+
+start_ts="$(date +%s)"
+while kill -0 "$hp" 2>/dev/null; do
+	sleep 1
+	now="$(date +%s)"
+	if [ "$duration" -gt 0 ] && [ $((now - start_ts)) -ge "$duration" ]; then break; fi
+	if [ $(((now - start_ts) % 10)) -eq 0 ]; then
+		echo "Capturing… $((now - start_ts))s, $(wc -c < "$pcapng" 2>/dev/null || echo 0) bytes"
+	fi
+done
+trap - TERM INT EXIT
+finish
+echo "PMKID capture finished."

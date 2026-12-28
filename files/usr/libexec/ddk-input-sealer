@@ -76,6 +76,9 @@ def seal_segment(identifier, name):
             segment['kind'] = 'ap'; segment['ap'] = int(match.group(4))
         else:
             segment['kind'] = 'client'; segment['client'] = int(match.group(5))
+    elif action == 'wireless.hop_capture' and re.fullmatch(r'hop-r([0-9]+)-phy([0-9]+)[.]pcap', name):
+        match = re.fullmatch(r'hop-r([0-9]+)-phy([0-9]+)[.]pcap', name)
+        segment = {'name': name, 'index': int(match.group(1)), 'round': int(match.group(1)), 'phy': 'phy' + match.group(2)}
     elif action == 'wireless.monitor' and re.fullmatch(r'wireless-f([0-9]{6})[.]pcap', name):
         match = re.fullmatch(r'wireless-f([0-9]{6})[.]pcap', name)
         segment = {'name': name, 'index': int(match.group(1))}

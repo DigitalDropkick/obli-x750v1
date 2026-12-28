@@ -146,6 +146,24 @@
 			requires: 'Choose seconds per channel. Independent radios collect concurrently and each radio AP is restored when the job stops.',
 			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
 		},
+		'wireless.hop_capture': {
+			name: 'Wide band hop capture',
+			summary: 'Hop every channel on one or both radios and write rotating full-snaplen segments for later hashing.',
+			output: 'Rotating PCAP segments per radio and round',
+			module: 'wireless-diagnostics',
+			group: 'network',
+			requires: 'Choose the radio, milliseconds per channel and seconds per segment. Both radio APs are restored when the job ends.',
+			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
+		},
+		'wireless.pmkid': {
+			name: 'Active PMKID and handshake sweep',
+			summary: 'Run hcxdumptool on a radio to solicit PMKIDs and handshakes across channels and convert them to hashcat 22000 format.',
+			output: 'PMKID and EAPOL hash count with the pcapng and 22000 files',
+			module: 'wireless-diagnostics',
+			group: 'network',
+			requires: 'Select the radio and band. The radio AP is restored when the job ends.',
+			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
+		},
 		'wireless.restore': {
 			name: 'Restore the Wi-Fi network',
 			summary: 'Remove leftover monitor interfaces and bring both radios back up as access points.',

@@ -1,0 +1,160 @@
+#!/bin/sh
+# Wide band hop capture: hop every channel on one or both radios, writing
+# rotating full-snaplen segments. Usage:
+#   ddk-hop-capture PHY DWELL_MS SEGMENT_SECONDS DURATION MANIFEST
+# PHY is phy0, phy1 or both. DURATION 0 means until stopped.
+# MANIFEST is the artifact path (@ARTIFACT@/hop.txt); its directory holds the pcaps.
+set -u
+phy_arg="${1:-both}"
+dwell_ms="${2:-250}"
+segment_s="${3:-60}"
+duration="${4:-0}"
+case "${5:-}" in
+	*.txt) manifest="$5"; dir="$(dirname "$5")" ;;
+	"") manifest="/tmp/hop-capture/hop.txt"; dir="/tmp/hop-capture" ;;
+	*) dir="$5"; manifest="$dir/hop.txt" ;;
+esac
+mkdir -p "$dir"
+: >> "$manifest"
+
+all_phys=""
+for path in /sys/class/ieee80211/phy*; do
+	[ -e "$path" ] || continue
+	all_phys="$all_phys ${path##*/}"
+done
+[ -n "$all_phys" ] || { echo "No wireless radios found"; exit 1; }
+if [ "$phy_arg" = "both" ] || [ "$phy_arg" = "all" ]; then phys="$all_phys"; else phys="$phy_arg"; fi
+
+radio_of() {
+	real="$(readlink -f "/sys/class/ieee80211/$1/device" 2>/dev/null || true)"
+	for r in radio0 radio1 radio2; do
+		p="$(uci -q get "wireless.$r.path" 2>/dev/null || true)"
+		[ -n "$p" ] || continue
+		case "$real" in */"$p") echo "$r"; return ;; esac
+	done
+}
+
+channels_of() {
+	iw phy "$1" info 2>/dev/null | awk '/^[ \t]*\* [0-9]+ MHz \[[0-9]+\]/ && !/disabled/ { c=$4; gsub(/\[|\]/,"",c); print c }'
+}
+
+radio_down() {
+	r="$(radio_of "$1")"
+	[ -n "$r" ] || return 0
+	ubus call network.wireless down '{"device":"'"$r"'"}' >/dev/null 2>&1
+	sleep 3
+}
+radio_up() {
+	r="$(radio_of "$1")"
+	[ -n "$r" ] || return 0
+	ubus call network.wireless up '{"device":"'"$r"'"}' >/dev/null 2>&1
+}
+
+mon_name() { echo "ddkh$$${1#phy}"; }
+
+tp_vars=""
+cleanup() {
+	trap - TERM INT EXIT
+	for phy in $phys; do
+		eval "tp=\${tp_$phy:-}"
+		[ -n "$tp" ] && kill "$tp" 2>/dev/null
+	done
+	for phy in $phys; do iw dev "$(mon_name "$phy")" del 2>/dev/null; done
+	for phy in $phys; do radio_up "$phy"; done
+	echo "Stopped. Radios restored."
+	exit 0
+}
+trap cleanup TERM INT EXIT
+
+hop_next() {
+	phy="$1"
+	eval "list=\$chans_$phy"
+	eval "idx=\$idx_$phy"
+	set -- $list
+	n=$#
+	[ "$n" -gt 0 ] || return 0
+	idx=$((idx % n + 1))
+	eval "ch=\${$idx}"
+	eval "idx_$phy=$idx"
+	iw dev "$(mon_name "$phy")" set channel "$ch" 2>/dev/null
+}
+
+record() {
+	name="$1"; phy="$2"
+	size="$(wc -c < "$dir/$name" 2>/dev/null || echo 0)"
+	printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$phy" "-" "-" "$size" >> "$manifest"
+	tail -c 1048576 "$manifest" > "$manifest.next" 2>/dev/null && mv "$manifest.next" "$manifest" || rm -f "$manifest.next"
+	echo "Saved $name ($size bytes)"
+}
+
+prune() {
+	free_mb="$(df -m /overlay 2>/dev/null | awk 'NR==2 {print $4}')"
+	[ -n "$free_mb" ] || return 0
+	[ "$free_mb" -lt 3000 ] || return 0
+	total="$(ls "$dir"/hop-*.pcap 2>/dev/null | wc -l)"
+	keep=2
+	[ "$total" -gt "$keep" ] || return 0
+	ls -tr "$dir"/hop-*.pcap 2>/dev/null | sed -e "$((total - keep)),\$d" | while IFS= read -r old; do
+		rm -f "$old"
+	done
+	if [ -f "$manifest" ]; then
+		while IFS= read -r line; do
+			n="${line%%	*}"
+			[ -f "$dir/$n" ] && printf '%s\n' "$line"
+		done < "$manifest" > "$manifest.next" && mv "$manifest.next" "$manifest"
+	fi
+	echo "Pruned old segments, free ${free_mb} MB on /overlay"
+}
+
+ready=""
+for phy in $phys; do
+	radio_down "$phy"
+	name="$(mon_name "$phy")"
+	if iw phy "$phy" interface add "$name" type monitor 2>/dev/null; then
+		ip link set "$name" up
+		chlist="$(channels_of "$phy" | tr '\n' ' ')"
+		eval "chans_$phy=\"$chlist\""
+		eval "idx_$phy=0"
+		eval "tp_$phy="
+		ready="$ready $phy"
+		n="$(printf '%s\n' $chlist | grep -c . || true)"
+		echo "Radio $phy: monitor $name hopping $n channels"
+	else
+		echo "Cannot create a monitor interface on $phy"
+		radio_up "$phy"
+	fi
+done
+phys="$ready"
+[ -n "$phys" ] || { echo "No radio could enter monitor mode"; exit 1; }
+sleep 1
+dwell_s="$(printf '%d.%03d' $((dwell_ms / 1000)) $((dwell_ms % 1000)))"
+
+start_ts="$(date +%s)"
+round=0
+while :; do
+	round=$((round + 1))
+	for phy in $phys; do
+		name="$(mon_name "$phy")"
+		file="hop-r${round}-${phy}.pcap"
+		tcpdump -i "$name" -s 0 -U -w "$dir/$file" 2>/dev/null &
+		eval "tp_$phy=\$!"
+	done
+	echo "Round $round: hopping ${dwell_ms}ms per channel, ${segment_s}s segments"
+	seg_start="$(date +%s)"
+	while :; do
+		for phy in $phys; do hop_next "$phy"; done
+		sleep "$dwell_s"
+		now="$(date +%s)"
+		[ $((now - seg_start)) -lt "$segment_s" ] || break
+	done
+	for phy in $phys; do
+		eval "tp=\$tp_$phy"
+		kill "$tp" 2>/dev/null
+		wait "$tp" 2>/dev/null
+		eval "tp_$phy="
+		record "hop-r${round}-${phy}.pcap" "$phy"
+	done
+	prune
+	if [ "$duration" -gt 0 ] && [ $(( $(date +%s) - start_ts )) -ge "$duration" ]; then break; fi
+done
+echo "Hop capture finished after $round rounds."
