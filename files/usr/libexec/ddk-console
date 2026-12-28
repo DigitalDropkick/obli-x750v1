@@ -2401,6 +2401,17 @@ local function job_state(job_id)
 	local status = trim(fs.readfile(base .. "/status"))
 	if status == "" then return nil end
 	local stdout, stdout_truncated = read_limited(base .. "/stdout", MAX_CAPTURE)
+	-- Raw collection segments: while the rotator holds a live segment, that
+	-- segment is the job's visible stdout so the raw pane rolls over fresh.
+	local raw_seq, raw_ceiling = nil, fs.lstat(base .. "/raw-ceiling") ~= nil
+	for seq = 16, 1, -1 do
+		local stat = fs.lstat(base .. string.format("/raw-%04d.log", seq))
+		if stat and stat.type == "reg" then raw_seq = seq; break end
+	end
+	if raw_seq then
+		local segment, segment_truncated = read_limited(base .. string.format("/raw-%04d.log", raw_seq), MAX_CAPTURE)
+		if segment then stdout, stdout_truncated = segment, segment_truncated end
+	end
 	local stderr, stderr_truncated = read_limited(base .. "/stderr", MAX_STDERR)
 	local metadata = parse_json(fs.readfile(base .. "/metadata.json")) or {}
 	local artifact
@@ -2464,9 +2475,32 @@ local function job_state(job_id)
 			end
 		end
 	end
+	do
+		local raw_dir = ARTIFACT_ROOT .. "/" .. job_id
+		for seq = 1, 16 do
+			local name = string.format("raw-%04d.txt", seq)
+			local stat = fs.lstat(raw_dir .. "/" .. name)
+			if stat and stat.type == "reg" and stat.size > 0 then
+				artifacts[#artifacts + 1] = {
+					name = name,
+					kind = "raw_output",
+					storage = "extroot",
+					filename = "ddk-" .. job_id .. "-" .. name,
+					content_type = "text/plain",
+					size = stat.size,
+					budget_exceeded = false,
+					partial = false
+				}
+				if not runtime_policy.terminal(status) then
+					live_artifacts[#live_artifacts + 1] = { name = name, size = stat.size }
+				end
+			end
+		end
+	end
 	local result = {
 		id = job_id,
 		saved = saved,
+		raw = (raw_seq or raw_ceiling) and { seq = raw_seq or 0, ceiling = raw_ceiling } or nil,
 		status = status,
 		started_at = tonumber(trim(fs.readfile(base .. "/started_at"))) or nil,
 		finished_at = tonumber(trim(fs.readfile(base .. "/finished_at"))) or nil,
@@ -3216,6 +3250,9 @@ local function start_job(action_id, operator_plan)
 		remove_artifact_tree(job_id)
 		return nil, "Worker launch failed"
 	end
+	-- Raw collection segments: tails the job's stdout into closed raw-NNNN.txt
+	-- artifacts so the raw pane can roll over into RESULTS.
+	os.execute(string.format("/usr/libexec/ddk-raw-segments %s </dev/null >/dev/null 2>&1 &", job_id))
 	return job_state(job_id)
 end
 
@@ -3249,6 +3286,7 @@ local function list_jobs(brief)
 							artifact = state.artifact,
 							artifacts = state.artifacts,
 							live_artifacts = state.live_artifacts,
+							raw = state.raw,
 							handshake = state.handshake
 						}
 					end

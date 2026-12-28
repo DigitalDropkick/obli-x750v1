@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Rotate a running job's raw stdout into closed raw-NNNN.txt artifacts.
+
+The live segment stays in tmpfs (/tmp/ddk/jobs/<job>/raw-NNNN.log) so capture
+text never wears NAND; only closed segments are renamed into the extroot
+artifacts directory, where job_state lists them as artifacts and RESULTS can
+download them.
+"""
+import hashlib
+import os
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+JOB_ROOT = Path("/tmp/ddk/jobs")
+ARTIFACT_ROOT = Path("/overlay/ddk-field-console/artifacts")
+SEGMENT_BYTES = 128 * 1024
+SEGMENT_LINES = 2000
+MAX_SEGMENTS = 16
+TERMINAL = {"complete", "failed", "cancelled", "canceled", "stopped", "error", "timeout"}
+
+
+def read_status(base):
+    try:
+        return (base / "status").read_text().strip()
+    except OSError:
+        return ""
+
+
+def split_at_cap(data):
+    """Return (head, tail); head is one closed segment ending on a line."""
+    if len(data) >= SEGMENT_BYTES:
+        cut = SEGMENT_BYTES
+    else:
+        index = -1
+        for _ in range(SEGMENT_LINES):
+            index = data.find(b"\n", index + 1)
+            if index < 0:
+                break
+        cut = index + 1 if index >= 0 else len(data)
+    newline = data.rfind(b"\n", 0, cut)
+    if newline >= 0:
+        cut = newline + 1
+    return data[:cut], data[cut:]
+
+
+def close_segment(base, artifacts, seq, data, dropped):
+    digest = hashlib.sha256(data).hexdigest()
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    lines = data.count(b"\n")
+    footer = (
+        "# end %s lines=%d bytes=%d sha256=%s dropped=%d\n"
+        % (stamp, lines, len(data), digest, dropped)
+    ).encode()
+    artifacts.mkdir(parents=True, exist_ok=True)
+    part = artifacts / (".raw-%04d.part" % seq)
+    part.write_bytes(data + footer)
+    os.chmod(part, 0o600)
+    os.replace(part, artifacts / ("raw-%04d.txt" % seq))
+    try:
+        (base / ("raw-%04d.log" % seq)).unlink()
+    except OSError:
+        pass
+
+
+def main(job):
+    base = JOB_ROOT / job
+    if not base.is_dir():
+        return 1
+    stdout = base / "stdout"
+    artifacts = ARTIFACT_ROOT / job
+    seq = 1
+    while (artifacts / ("raw-%04d.txt" % seq)).exists() and seq < MAX_SEGMENTS:
+        seq += 1
+    offset = 0
+    buffer = bytearray()
+    dropped = 0
+    current = base / ("raw-%04d.log" % seq)
+    current.write_bytes(b"")
+    finished = False
+    while True:
+        try:
+            with open(stdout, "rb") as handle:
+                handle.seek(offset)
+                chunk = handle.read()
+                offset += len(chunk)
+        except OSError:
+            chunk = b""
+        if chunk:
+            buffer.extend(chunk)
+            try:
+                current.write_bytes(bytes(buffer))
+            except OSError:
+                pass
+        while len(buffer) >= SEGMENT_BYTES or buffer.count(b"\n") >= SEGMENT_LINES:
+            head, tail = split_at_cap(bytes(buffer))
+            if not head:
+                break
+            if seq > MAX_SEGMENTS:
+                dropped += len(head)
+                buffer = bytearray(tail)
+                continue
+            close_segment(base, artifacts, seq, head, 0)
+            seq += 1
+            buffer = bytearray(tail)
+            if seq > MAX_SEGMENTS:
+                (base / "raw-ceiling").write_text("16 segments\n")
+                finished = True
+                break
+            current = base / ("raw-%04d.log" % seq)
+            current.write_bytes(bytes(buffer))
+        if finished:
+            break
+        if read_status(base) in TERMINAL:
+            # Final flush: close whatever is left, then stop.
+            if buffer:
+                close_segment(base, artifacts, seq, bytes(buffer), dropped)
+            else:
+                try:
+                    current.unlink()
+                except OSError:
+                    pass
+            break
+        time.sleep(0.5)
+    return 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(2)
+    sys.exit(main(sys.argv[1]))
