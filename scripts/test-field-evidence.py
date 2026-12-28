@@ -102,7 +102,7 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
         source.write_bytes(header + b''.join(records))
         limited_worker = self.root / 'ddk-input-sealer-small-segments'
         limited_worker.write_text(self.worker.read_text().replace(
-            'RECEIPT_ATTACHMENT_LIMIT = 16 * 1024 * 1024',
+            'RECEIPT_ATTACHMENT_LIMIT = 64 * 1024 * 1024',
             'RECEIPT_ATTACHMENT_LIMIT = 128'))
         process = subprocess.Popen(
             ['python3', str(limited_worker), 'monitor', 'job-1789330000-123'],
@@ -285,13 +285,13 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
         second_size = second_receipt.stat().st_size
         actual_total = first_size + second_size + len(payload)
         shutil.rmtree(second_receipt.parent)
-        self.worker.write_text(self.worker.read_text().replace('RECEIPT_OUTBOX_BYTE_LIMIT = 256 * 1024 * 1024', f'RECEIPT_OUTBOX_BYTE_LIMIT = {actual_total - 1}'))
+        self.worker.write_text(self.worker.read_text().replace('RECEIPT_OUTBOX_BYTE_LIMIT = 512 * 1024 * 1024', f'RECEIPT_OUTBOX_BYTE_LIMIT = {actual_total - 1}'))
         self.seal(job_id='job-1789330001-123', ok=False)
         self.assertEqual(len(self.receipts()), 1)
         self.assertEqual(json.loads((self.outbox / 'health.json').read_text())['reason'], 'byte_ceiling')
 
     def test_outbox_byte_ceiling_is_explicit_and_lossless(self):
-        self.worker.write_text(self.worker.read_text().replace('RECEIPT_OUTBOX_BYTE_LIMIT = 256 * 1024 * 1024', 'RECEIPT_OUTBOX_BYTE_LIMIT = 100'))
+        self.worker.write_text(self.worker.read_text().replace('RECEIPT_OUTBOX_BYTE_LIMIT = 512 * 1024 * 1024', 'RECEIPT_OUTBOX_BYTE_LIMIT = 100'))
         self.fixture()
         self.seal(ok=False)
         self.assertEqual(self.receipts(), [])
@@ -317,7 +317,7 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
             {'name': 'first.bin', 'kind': 'binary', 'content_type': 'application/octet-stream', 'storage': 'tmp', 'max_size': 16777216},
             {'name': 'second.bin', 'kind': 'binary', 'content_type': 'application/octet-stream', 'storage': 'tmp', 'max_size': 16777216},
         ]})
-        payload = b'Z' * (8 * 1024 * 1024 + 1)
+        payload = b'Z' * (32 * 1024 * 1024 + 1)
         (directory / 'first.bin').write_bytes(payload)
         (directory / 'second.bin').write_bytes(payload)
         self.seal()
@@ -338,8 +338,8 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
         self.assertIn('local function seal_field_evidence(job_id)', source)
         self.assertIn('nixio.exec("/usr/libexec/ddk-input-sealer","receipt",job_id)', source)
         self.assertNotIn('if runtime_policy.terminal(status) then seal_field_evidence(job_id) end', source)
-        self.assertIn('local evidence_sealed = not runtime_policy.terminal(state)', source)
-        self.assertIn('if not active and not evidence_sealed and now - mtime > JOB_MAX_AGE then', source)
+        self.assertIn('local evidence_sealed = not runtime_policy.terminal(state) or fs.lstat(marker) ~= nil', source)
+        self.assertIn('if not active and not evidence_sealed and now - mtime > 5 then', source)
         self.assertIn('if not active and evidence_sealed and now - mtime > JOB_MAX_AGE then', source)
         self.assertIn('if not retained[index].active and retained[index].evidence_sealed then remove_tree', source)
         self.assertIn('if not seal_field_evidence(job_id) then return nil, "Unable to seal field evidence before deletion" end', source)
@@ -402,8 +402,8 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
 
     def test_oversized_artifact_is_hashed_but_stays_remote(self):
         job_id = 'job-1789330000-123'
-        self.fixture(metadata={'artifacts': [{'name': 'capture.pcap', 'kind': 'pcap', 'content_type': 'application/vnd.tcpdump.pcap', 'storage': 'extroot', 'max_size': 33554432}]})
-        payload = b'X' * (16 * 1024 * 1024 + 1)
+        self.fixture(metadata={'artifacts': [{'name': 'capture.pcap', 'kind': 'pcap', 'content_type': 'application/vnd.tcpdump.pcap', 'storage': 'extroot', 'max_size': 67108864}]})
+        payload = b'X' * (64 * 1024 * 1024 + 1)
         directory = self.artifacts / job_id
         directory.mkdir(parents=True)
         (directory / 'capture.pcap').write_bytes(payload)
