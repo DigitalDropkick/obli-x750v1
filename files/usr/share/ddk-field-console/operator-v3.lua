@@ -330,6 +330,11 @@ define("wireless.cycle_scan","Cycle scan: survey, then each access point and eac
 	return {"/usr/libexec/ddk-cycle-scan",tostring(o.survey_seconds),tostring(o.ap_seconds),tostring(o.client_seconds),"@ARTIFACT@/cycle.txt"}
 end)
 
+define("wireless.restore","Restore the Wi-Fi network (both radios back to access points)","DISRUPTIVE",{"/usr/libexec/ddk-wireless-restore"},common({}),function(o,c,p)
+	p.resource="wireless-restore"
+	return {"/usr/libexec/ddk-wireless-restore"}
+end)
+
 define("wireless.deauth","Deauthenticate a client","DISRUPTIVE",{"/usr/sbin/aireplay-ng"},common({
 	live("phy","Radio","wireless_phys"),integer("channel","Channel (0 = keep current shared channel)",0,0,196),
 	text("ap","Access point BSSID","00:00:00:00:00:00","mac"),

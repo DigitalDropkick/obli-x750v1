@@ -146,6 +146,15 @@
 			requires: 'Choose seconds per channel. Independent radios collect concurrently and each radio AP is restored when the job stops.',
 			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
 		},
+		'wireless.restore': {
+			name: 'Restore the Wi-Fi network',
+			summary: 'Remove leftover monitor interfaces and bring both radios back up as access points.',
+			output: 'Radio and access point state',
+			module: 'wireless-diagnostics',
+			group: 'network',
+			requires: 'Use after a capture or scan left a radio down. Clients reconnect on their own once the access points are back.',
+			native: ['iw', 'iwinfo']
+		},
 		'wireless.deauth': {
 			name: 'Deauthenticate a client',
 			summary: 'Send bounded deauthentication frames to one client on a selected AP.',

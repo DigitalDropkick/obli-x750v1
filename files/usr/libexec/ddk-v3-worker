@@ -117,15 +117,21 @@ local function poll_live_segments()
 end
 local function stop_child()
 	if not pid then return end
+	local group = pid
 	-- Only the group created by this worker is signalled; no global pidof/killall.
-	n.kill(-pid, 15)
+	n.kill(-group, 15)
 	-- Helpers restore radios and remove monitor interfaces on TERM; give them time.
+	local reaped = false
 	for _ = 1, 60 do
 		local done = n.waitpid(pid, "nohang")
-		if done and done > 0 then pid = nil; return end
+		if done and done > 0 then reaped = true; break end
 		n.nanosleep(0, 100000000)
 	end
-	n.kill(-pid, 9); n.waitpid(pid); pid = nil
+	-- A helper that exits on TERM can leave its own children (aircrack-ng) behind in
+	-- the same process group: sweep the group, then reap the leader.
+	n.kill(-group, 9)
+	if not reaped then n.waitpid(pid) end
+	pid = nil
 end
 local function cleanup()
 	stop_child()
@@ -522,7 +528,7 @@ local function run()
 	local pending_input=""
 	while true do
 		local done, reason, code = n.waitpid(pid, "nohang")
-		if done and done > 0 then n.kill(-pid, 15); pid = nil; exit_code = reason == "exited" and code or 128 + (code or 0); break end
+		if done and done > 0 then n.kill(-pid, 15); n.kill(-pid, 9); pid = nil; exit_code = reason == "exited" and code or 128 + (code or 0); break end
 		if fs.stat(dir .. "/stop-request") then outcome = "stopped"; break end
 		if monitor_segmenter then
 			local segmenter_done = n.waitpid(monitor_segmenter, "nohang")

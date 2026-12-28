@@ -86,7 +86,15 @@
    "execution": "job",
    "parameter_schema": "operator-v1",
    "enabled": true
-  }
+  },
+    {
+      "id": "wireless.restore",
+      "label": "Restore the Wi-Fi network (both radios back to access points)",
+      "class": "DISRUPTIVE",
+      "execution": "job",
+      "parameter_schema": "operator-v1",
+      "enabled": true
+    }
  ],
  "help_text": "Monitor capture adds a job-owned interface and removes it afterward. Shared radios retain their active channel; channel selection is available on an unused radio. Capture-file analysis and decryption use sealed inputs and private keys."
 }

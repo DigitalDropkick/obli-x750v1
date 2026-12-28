@@ -1,0 +1,49 @@
+#!/bin/sh
+# Restore the router's Wi-Fi network: drop leftover monitor interfaces and bring
+# every configured radio back up as an access point.
+set -u
+echo "Restoring the Wi-Fi network"
+for dev in $(iw dev 2>/dev/null | awk '$1=="Interface"{print $2}'); do
+	case "$dev" in
+		ddk*) echo "Removing leftover monitor interface $dev"; iw dev "$dev" del 2>/dev/null ;;
+	esac
+done
+radios=""
+for r in radio0 radio1 radio2; do
+	[ -n "$(uci -q get "wireless.$r" 2>/dev/null)" ] || continue
+	radios="$radios $r"
+done
+[ -n "$radios" ] || { echo "No radios configured"; exit 1; }
+bring_up() {
+	for r in $radios; do
+		echo "Bringing $r up"
+		ubus call network.wireless up '{"device":"'"$r"'"}' >/dev/null 2>&1
+	done
+	sleep 6
+}
+count_aps() {
+	n=0
+	for i in wlan0 wlan1 wlan2; do
+		info="$(iwinfo "$i" info 2>/dev/null || true)"
+		[ -n "$info" ] || continue
+		echo "$info" | sed -n '1p;/Mode:/p'
+		case "$info" in *"Mode: Master"*) n=$((n+1)) ;; esac
+	done
+	echo "$n"
+}
+bring_up
+out="$(count_aps)"
+aps="$(printf '%s\n' "$out" | tail -1)"
+printf '%s\n' "$out" | sed '$d'
+if [ "$aps" -eq 0 ]; then
+	echo "No access point came up; reloading the Wi-Fi configuration"
+	wifi reload >/dev/null 2>&1
+	sleep 8
+	bring_up
+	out="$(count_aps)"
+	aps="$(printf '%s\n' "$out" | tail -1)"
+	printf '%s\n' "$out" | sed '$d'
+fi
+echo "Access points up: $aps"
+[ "$aps" -gt 0 ] || { echo "Wi-Fi restore failed"; exit 1; }
+echo "Wi-Fi network restored"
