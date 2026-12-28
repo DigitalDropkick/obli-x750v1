@@ -1,0 +1,203 @@
+#!/bin/sh
+# Cycle scan: survey every channel in the band, then capture each access point
+# in turn, then each client of each access point, looping until stopped.
+# Usage: ddk-cycle-scan SURVEY_SECONDS AP_SECONDS CLIENT_SECONDS OUTDIR
+set -u
+survey_s="${1:-60}"
+ap_s="${2:-120}"
+client_s="${3:-120}"
+dir="${4:-/tmp/cycle-scan}"
+mkdir -p "$dir"
+manifest="$dir/cycle.txt"
+: >> "$manifest"
+
+phys=""
+for path in /sys/class/ieee80211/phy*; do
+	[ -e "$path" ] || continue
+	phys="$phys ${path##*/}"
+done
+[ -n "$phys" ] || { echo "No wireless radios found"; exit 1; }
+
+radio_of() {
+	real="$(readlink -f "/sys/class/ieee80211/$1/device" 2>/dev/null || true)"
+	for r in radio0 radio1 radio2; do
+		p="$(uci -q get "wireless.$r.path" 2>/dev/null || true)"
+		[ -n "$p" ] || continue
+		case "$real" in */"$p") echo "$r"; return ;; esac
+	done
+}
+
+channels_of() {
+	iw phy "$1" info 2>/dev/null | awk '/^[ \t]*\* [0-9]+ MHz \[[0-9]+\]/ && !/disabled/ { f=$2; c=$4; gsub(/\[|\]/,"",c); print f ":" c }'
+}
+
+mon=""
+mon_phy=""
+mon_ch=""
+radio_down() {
+	r="$(radio_of "$1")"
+	[ -n "$r" ] || return 0
+	ubus call network.wireless down '{"device":"'"$r"'"}' >/dev/null 2>&1
+	sleep 3
+}
+radio_up() {
+	r="$(radio_of "$1")"
+	[ -n "$r" ] || return 0
+	ubus call network.wireless up '{"device":"'"$r"'"}' >/dev/null 2>&1
+}
+
+mon_stop() {
+	[ -n "$mon" ] || return 0
+	iw dev "$mon" del 2>/dev/null
+	mon=""; mon_phy=""; mon_ch=""
+}
+
+mon_ensure() {
+	phy="$1"
+	if [ -z "$mon" ] || [ "$mon_phy" != "$phy" ]; then
+		mon_stop
+		radio_down "$phy"
+		mon="ddkc$$"
+		iw phy "$phy" interface add "$mon" type monitor 2>/dev/null || { echo "Cannot create a monitor interface on $phy"; mon=""; return 1; }
+		ip link set "$mon" up
+		sleep 1
+		mon_phy="$phy"; mon_ch=""
+	fi
+	return 0
+}
+
+mon_channel() {
+	ch="$1"
+	[ "$mon_ch" = "$ch" ] && return 0
+	iw dev "$mon" set channel "$ch" 2>/dev/null
+	sleep 1
+	mon_ch="$ch"
+}
+
+cleanup() {
+	trap - TERM INT EXIT
+	mon_stop
+	for phy in $phys; do radio_up "$phy"; done
+	echo "Stopped. Radios restored."
+	exit 0
+}
+trap cleanup TERM INT EXIT
+
+capture() {
+	file="$1"; secs="$2"; filter="${3:-}"
+	if [ -n "$filter" ]; then
+		tcpdump -i "$mon" -s 0 -U -w "$dir/$file" "$filter" 2>/dev/null &
+	else
+		tcpdump -i "$mon" -s 0 -U -w "$dir/$file" 2>/dev/null &
+	fi
+	tp=$!
+	sleep "$secs"
+	kill "$tp" 2>/dev/null
+	wait "$tp" 2>/dev/null
+	tp=""
+}
+
+record() {
+	name="$1"; phy="$2"; freq="$3"; ch="$4"
+	size="$(wc -c < "$dir/$name" 2>/dev/null || echo 0)"
+	printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$phy" "$freq" "$ch" "$size" >> "$manifest"
+	tail -c 1048576 "$manifest" > "$manifest.next" 2>/dev/null && mv "$manifest.next" "$manifest" || rm -f "$manifest.next"
+	echo "Saved $name ($size bytes)"
+}
+
+prune() {
+	free_mb="$(df -m /overlay 2>/dev/null | awk 'NR==2 {print $4}')"
+	[ -n "$free_mb" ] || return 0
+	[ "$free_mb" -lt 3000 ] || return 0
+	total="$(ls "$dir"/cycle-*.pcap 2>/dev/null | wc -l)"
+	keep=2
+	[ "$total" -gt "$keep" ] || return 0
+	ls -tr "$dir"/cycle-*.pcap 2>/dev/null | sed -e "$((total - keep)),\$d" | while IFS= read -r old; do
+		rm -f "$old"
+	done
+	if [ -f "$manifest" ]; then
+		while IFS= read -r line; do
+			n="${line%%	*}"
+			[ -f "$dir/$n" ] && printf '%s\n' "$line"
+		done < "$manifest" > "$manifest.next" && mv "$manifest.next" "$manifest"
+	fi
+	echo "Pruned old segments, free ${free_mb} MB on /overlay"
+}
+
+phy_for_channel() {
+	ch="$1"
+	for phy in $phys; do
+		for item in $(channels_of "$phy"); do
+			[ "${item#*:}" = "$ch" ] && { echo "$phy"; return; }
+		done
+	done
+}
+
+freq_for_channel() {
+	ch="$1"
+	for phy in $phys; do
+		for item in $(channels_of "$phy"); do
+			[ "${item#*:}" = "$ch" ] && { echo "${item%%:*}"; return; }
+		done
+	done
+}
+
+round=0
+while :; do
+	round=$((round + 1))
+	echo "Round $round: surveying every channel for ${survey_s}s per radio"
+	aps=""
+	for phy in $phys; do
+		chans="$(channels_of "$phy")"
+		[ -n "$chans" ] || continue
+		n=0
+		for item in $chans; do n=$((n + 1)); done
+		slot=$((survey_s / n))
+		[ "$slot" -lt 2 ] && slot=2
+		mon_ensure "$phy" || continue
+		for item in $chans; do
+			freq="${item%%:*}"
+			ch="${item#*:}"
+			mon_channel "$ch"
+			name="cycle-r${round}-survey-${phy}-ch${ch}.pcap"
+			capture "$name" "$slot"
+			record "$name" "$phy" "$freq" "$ch"
+			aps="$aps$(tcpdump -r "$dir/$name" -n -e 2>/dev/null | sed -n 's/.*BSSID:\([0-9a-f:]\{17\}\).*\(Beacon\|Probe Response\) (\([^)]*\)).*CH: *\([0-9]*\).*/\1\t\4\t\3/p' | sort -u)
+"
+		done
+	done
+	aps="$(printf '%s\n' "$aps" | awk -F'\t' 'NF>=3 && $1!="" { if (!seen[$1]++) print }')"
+	count="$(printf '%s\n' "$aps" | grep -c . || true)"
+	echo "Round $round: $count access points found"
+	[ "$count" -gt 0 ] || { sleep 5; continue; }
+
+	index=0
+	printf '%s\n' "$aps" | while IFS= read -r ap; do
+		[ -n "$ap" ] || continue
+		bssid="$(printf '%s' "$ap" | cut -f1)"
+		ch="$(printf '%s' "$ap" | cut -f2)"
+		ssid="$(printf '%s' "$ap" | cut -f3)"
+		phy="$(phy_for_channel "$ch")"
+		freq="$(freq_for_channel "$ch")"
+		[ -n "$phy" ] || continue
+		index=$((index + 1))
+		mon_ensure "$phy" || continue
+		mon_channel "$ch"
+		name="cycle-r${round}-ap${index}-ch${ch}.pcap"
+		echo "Round $round: access point $index/$count $bssid ($ssid) channel $ch — ${ap_s}s"
+		capture "$name" "$ap_s" "wlan host $bssid"
+		record "$name" "$phy" "$freq" "$ch"
+		prune
+		clients="$(tcpdump -r "$dir/$name" -n -e 2>/dev/null | grep -oE '(SA|DA):([0-9a-f]{2}:){5}[0-9a-f]{2}' | cut -d: -f2- | sort | uniq -c | sort -rn | awk -v ap="$bssid" '{ if ($2 != ap && $2 != "ff:ff:ff:ff:ff:ff" && $2 != "00:00:00:00:00:00" && substr($2,1,2) ~ /[02468ace]/) print $2 }' | head -12)"
+		cindex=0
+		for client in $clients; do
+			cindex=$((cindex + 1))
+			cname="cycle-r${round}-client${cindex}-ch${ch}.pcap"
+			echo "Round $round: client $client of $bssid channel $ch — ${client_s}s"
+			capture "$cname" "$client_s" "wlan host $bssid and wlan host $client"
+			record "$cname" "$phy" "$freq" "$ch"
+			prune
+		done
+	done
+	echo "Round $round complete. Starting over."
+done

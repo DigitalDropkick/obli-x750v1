@@ -319,6 +319,17 @@ define("wireless.continuous","Continuous all-band all-channel collection","DISRU
 	return {"/usr/libexec/ddk-continuous-collect","all",tostring(o.dwell),"@ARTIFACT@/continuous.txt"}
 end)
 
+define("wireless.cycle_scan","Cycle scan: survey, then each access point and each client, looping","DISRUPTIVE",{"/usr/libexec/ddk-cycle-scan"},common({
+	integer("survey_seconds","Seconds to survey every channel",60,10,900),
+	integer("ap_seconds","Seconds per access point",120,10,3600),
+	integer("client_seconds","Seconds per client",120,10,3600)
+}),function(o,c,p)
+	p.resource="wireless-cycle-scan";p.window=true;p.sensitive=true
+	p.confirm="CYCLE SCAN ALL ACCESS POINTS AND CLIENTS IN A LOOP"
+	p.artifacts={artifact("cycle.txt",1048576,"text")}
+	return {"/usr/libexec/ddk-cycle-scan",tostring(o.survey_seconds),tostring(o.ap_seconds),tostring(o.client_seconds),"@ARTIFACT@"}
+end)
+
 define("wireless.deauth","Deauthenticate a client","DISRUPTIVE",{"/usr/sbin/aireplay-ng"},common({
 	live("phy","Radio","wireless_phys"),integer("channel","Channel (0 = keep current shared channel)",0,0,196),
 	text("ap","Access point BSSID","00:00:00:00:00:00","mac"),
@@ -859,7 +870,7 @@ define("forensics.debug_server","Attach a GDB debugger","DISRUPTIVE",{"/usr/bin/
 end)
 
 -- Transfers and recovery should finish naturally unless the operator sets a deadline.
-for _,id in ipairs({"storage.ddrescue","android.operator","serial.console","automation.mqtt_subscribe","camera.video","can.capture","wireless.monitor","wireless.target_capture","wireless.crack705","monitoring.bandwidth","capture.ring","serial.transfer","monitoring.resources","forensics.trace","cases.export","gps.session","forensics.debug_server","storage.clone"}) do
+for _,id in ipairs({"storage.ddrescue","android.operator","serial.console","automation.mqtt_subscribe","camera.video","can.capture","wireless.monitor","wireless.target_capture","wireless.cycle_scan","wireless.crack705","monitoring.bandwidth","capture.ring","serial.transfer","monitoring.resources","forensics.trace","cases.export","gps.session","forensics.debug_server","storage.clone"}) do
 	for _,f in ipairs(M.actions[id].fields) do if f.name=="duration" then f.default=0 end end
 end
 

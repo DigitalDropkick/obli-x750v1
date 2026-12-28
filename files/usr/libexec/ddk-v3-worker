@@ -94,6 +94,12 @@ local function poll_live_segments()
 		if next_active ~= ring_active_name and next_active then segment_sealed[next_active] = nil end
 		for _, name in ipairs(policy.ring_completed(current, next_active)) do seal_segment_once(name, current[name]) end
 		ring_previous, ring_active_name = current, next_active
+	elseif metadata.action_id == "wireless.cycle_scan" then
+		local manifest = read(root .. "/cycle.txt", 1048576)
+		for _, name in ipairs(policy.continuous_segments(manifest)) do
+			local stat = fs.lstat(root .. "/" .. name)
+			if stat and stat.type == "reg" and stat.size > 0 then seal_segment_once(name, stat) end
+		end
 	elseif metadata.action_id == "wireless.continuous" then
 		local manifests = { read(root .. "/continuous.txt", 1048576) }
 		for name in (fs.dir(root) or function() end) do
