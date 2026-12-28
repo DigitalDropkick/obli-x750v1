@@ -259,6 +259,7 @@ eapol_count = 0
 pmkid = False
 reconnect = 0
 deauth_sent = 0
+injection_doubt = False
 acked = False
 client_frames = 0
 injection_failed = False
@@ -353,9 +354,8 @@ for attempt in range(1, ATTEMPTS + 1):
                 time.sleep(0.3)
                 after2 = tx_packets()
                 if before >= 0 and after2 <= before:
-                    injection_failed = True
-                    burst_more = False
-                    say("Injection check: aireplay-ng did not move tx_packets either")
+                    injection_doubt = True
+                    say("Injection check: aireplay-ng did not move tx_packets either (advisory — bursts continue)")
     seen = sorted({m["msg"] for m in msgs})
     say("attempt %d/%d burst %d · listening · %s" % (
         attempt, ATTEMPTS, BURST if burst_more else 0,
@@ -379,8 +379,6 @@ for attempt in range(1, ATTEMPTS + 1):
             break
         if eapol_count:
             burst_more = False
-    if injection_failed:
-        break
 
 # --- Verdict ---------------------------------------------------------------
 for fr in reader.read():
@@ -413,10 +411,7 @@ if pair:
     say(summary)
     finish(None, None, ["pair: %s client %s" % (pair, pair_client)] + detail_lines)
 
-if injection_failed:
-    reason = "injection not working"
-    detail = "injection not working on %s" % PHY
-elif CLIENT and client_frames == 0:
+if CLIENT and client_frames == 0:
     reason = "client not heard"
     detail = "Client %s was never heard on %s" % (CLIENT, BSSID)
 elif eapol_count:
