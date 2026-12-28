@@ -184,12 +184,19 @@ def export(job_id, backend=None, config_path=CONFIG_PATH):
     folder = folder_for(metadata)
     try:
         receipt_dir = OUTBOX_ROOT / envelope_id(job_id)
-        receipt = (receipt_dir / 'receipt.json').read_bytes()
-        backend.put(folder + '/receipt.json', receipt)
-        record = json.loads(receipt)
+        record = {}
+        if (receipt_dir / 'receipt.json').is_file():
+            receipt = (receipt_dir / 'receipt.json').read_bytes()
+            backend.put(folder + '/receipt.json', receipt)
+            record = json.loads(receipt)
+            items = record.get('artifacts', [])
+        else:
+            # The 705 may have acknowledged and removed the receipt already;
+            # the saved job metadata still lists every artifact.
+            items = metadata.get('artifacts', [])
         files = []
-        for item in record.get('artifacts', []):
-            if item.get('availability') != 'attached':
+        for item in items:
+            if item.get('availability', 'attached') != 'attached':
                 continue
             source = receipt_dir / 'artifacts' / item['name']
             if not source.is_file():
@@ -198,11 +205,11 @@ def export(job_id, backend=None, config_path=CONFIG_PATH):
                 continue
             data = source.read_bytes()
             backend.put(folder + '/artifacts/' + item['name'], data)
-            files.append({'name': item['name'], 'size': len(data), 'sha256': item['sha256']})
+            files.append({'name': item['name'], 'size': len(data), 'sha256': item.get('sha256', '')})
         manifest = {
             'schema': 'ddk-nas-export/v1',
             'job': job_id,
-            'envelope_id': record.get('envelope_id'),
+            'envelope_id': record.get('envelope_id') or envelope_id(job_id),
             'action_id': metadata.get('action_id'),
             'label': metadata.get('label'),
             'options': metadata.get('options') or {},
