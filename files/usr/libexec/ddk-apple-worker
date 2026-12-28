@@ -24,6 +24,9 @@ job_dir="$job_root/$job_id"
 status_set() {
 	printf '%s\n' "$1" > "$job_dir/status.next"
 	mv "$job_dir/status.next" "$job_dir/status"
+	if [ "$1" = running ] && [ ! -e "$job_dir/started_at" ]; then printf '%s\n' "$(date +%s)" > "$job_dir/started_at"; fi
+	case "$1" in queued|running|stopping) ;; *) if [ ! -e "$job_dir/finished_at" ]; then printf '%s\n' "$(date +%s)" > "$job_dir/finished_at"; fi ;; esac
+	return 0
 }
 
 native_pid=""
