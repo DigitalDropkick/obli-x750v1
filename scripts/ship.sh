@@ -60,7 +60,7 @@ REMOTE=$(git ls-remote obli "refs/heads/$BRANCH" | cut -f1)
 
 tar --exclude=.git --exclude=__pycache__ -czf /tmp/x750v1-ship.tgz .
 scp -q /tmp/x750v1-ship.tgz "$ACER:/tmp/"
-ssh "$ACER" "set -e; rm -rf ~/x750v1-deploy-new; mkdir -p ~/x750v1-deploy-new; tar -xzf /tmp/x750v1-ship.tgz -C ~/x750v1-deploy-new; cd ~/x750v1-deploy-new; git init -q; git add -A; git -c user.email=riff@ddk -c user.name=riff commit -qm $SHA; DDK_TARGET=$TARGET sshpass -f ~/.router-pass ./deploy.sh 2>&1 | tail -3"
+ssh "$ACER" "set -e; rm -rf ~/x750v1-deploy-new; mkdir -p ~/x750v1-deploy-new; tar -xzf /tmp/x750v1-ship.tgz -C ~/x750v1-deploy-new; cd ~/x750v1-deploy-new; git init -q; git add -A; git -c user.email=riff@ddk -c user.name=riff commit -qm $SHA; out=$(DDK_TARGET=$TARGET sshpass -f ~/.router-pass ./deploy.sh 2>&1) || { printf '%s\n' "$out" | tail -25; exit 1; }; printf '%s\n' "$out" | tail -3"
 
 verify
 echo "SHIPPED $SHA (RouterDash $RD_SHA) — pushed, deployed, verified"
