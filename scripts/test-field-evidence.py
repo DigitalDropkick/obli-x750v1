@@ -286,13 +286,13 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
         actual_total = first_size + second_size + len(payload)
         shutil.rmtree(second_receipt.parent)
         (directory / 'evidence').unlink()
-        self.worker.write_text(self.worker.read_text().replace('RECEIPT_OUTBOX_BYTE_LIMIT = 512 * 1024 * 1024', f'RECEIPT_OUTBOX_BYTE_LIMIT = {actual_total - 1}'))
+        self.worker.write_text(self.worker.read_text().replace('RECEIPT_OUTBOX_BYTE_LIMIT = 1024 * 1024 * 1024', f'RECEIPT_OUTBOX_BYTE_LIMIT = {actual_total - 1}'))
         self.seal(job_id='job-1789330001-123', ok=False)
         self.assertEqual(len(self.receipts()), 1)
         self.assertEqual(json.loads((self.outbox / 'health.json').read_text())['reason'], 'byte_ceiling')
 
     def test_outbox_byte_ceiling_is_explicit_and_lossless(self):
-        self.worker.write_text(self.worker.read_text().replace('RECEIPT_OUTBOX_BYTE_LIMIT = 512 * 1024 * 1024', 'RECEIPT_OUTBOX_BYTE_LIMIT = 100'))
+        self.worker.write_text(self.worker.read_text().replace('RECEIPT_OUTBOX_BYTE_LIMIT = 1024 * 1024 * 1024', 'RECEIPT_OUTBOX_BYTE_LIMIT = 100'))
         self.fixture()
         self.seal(ok=False)
         self.assertEqual(self.receipts(), [])
@@ -302,7 +302,7 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
         self.assertTrue((self.jobs / 'job-1789330000-123/status').is_file())
 
     def test_outbox_entry_ceiling_is_explicit_and_lossless(self):
-        self.worker.write_text(self.worker.read_text().replace('RECEIPT_OUTBOX_ENTRY_LIMIT = 256', 'RECEIPT_OUTBOX_ENTRY_LIMIT = 1'))
+        self.worker.write_text(self.worker.read_text().replace('RECEIPT_OUTBOX_ENTRY_LIMIT = 1024', 'RECEIPT_OUTBOX_ENTRY_LIMIT = 1'))
         self.fixture()
         self.seal()
         self.fixture(job_id='job-1789330001-123')
