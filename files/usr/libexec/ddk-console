@@ -2541,8 +2541,36 @@ local function job_live(job_id, cursor)
 		empty = false
 	}
 	if not txt then
-		out.empty = true
-		out.cursor = 0
+		-- No live reader for this action (hop, cycle, PMKID): stream the job's
+		-- own stdout instead so the raw pane shows real collection text.
+		local out_path = base .. "/stdout"
+		local out_stat = fs.lstat(out_path)
+		if not out_stat then
+			out.empty = true
+			out.cursor = 0
+			return out
+		end
+		local size = out_stat.size or 0
+		local want = tonumber(cursor) or 0
+		if want < 0 or want > size then want = 0 end
+		local handle = io.open(out_path, "rb")
+		if handle then
+			handle:seek("set", want)
+			local data = handle:read(math.min(LIVE_BYTES_MAX, size - want))
+			handle:close()
+			if data and #data > 0 then
+				local pos = 1
+				while #out.lines < LIVE_LINES_MAX do
+					local nl = data:find("\n", pos, true)
+					if not nl then break end
+					out.lines[#out.lines + 1] = data:sub(pos, nl - 1)
+					pos = nl + 1
+				end
+				want = want + (pos - 1)
+			end
+		end
+		out.cursor = want
+		out.source = "stdout"
 		return out
 	end
 	local meta = js and parse_json(fs.readfile(js)) or nil
