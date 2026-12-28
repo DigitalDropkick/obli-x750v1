@@ -154,8 +154,8 @@ class Smb:
         return sorted(names)
 
 
-def backend_from_config(path=CONFIG_PATH):
-    config = json.loads(pathlib.Path(path).read_text())
+def backend_from_config(path=None):
+    config = json.loads(pathlib.Path(path or CONFIG_PATH).read_text())
     if config.get('backend') == 'local':
         return Local(config['root'])
     return Smb(config['share'], config.get('user', ''), config.get('password_file', ''))
