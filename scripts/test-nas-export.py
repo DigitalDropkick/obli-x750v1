@@ -73,9 +73,14 @@ def test_smb_listing_parses_names_and_is_empty_on_missing_prefix():
     class Ok:
         returncode = 0
         stdout = (
-            "  .                                   D        0  Mon Dec 28 16:27:25 2026\n"
             "  misc                                D        0  Mon Dec 28 16:27:25 2026\n"
-            "  @Recycle                           DS        0  Mon Dec 28 16:25:11 2026\n"
+            "\\misc\n"
+            "  wireless.hop_capture-2026-12-28-1850      D        0  Mon Dec 28 16:27:36 2026\n"
+            "\\misc\\wireless.hop_capture-2026-12-28-1850\n"
+            "  manifest.json                       N      120  Mon Dec 28 16:27:36 2026\n"
+            "  artifacts                           D        0  Mon Dec 28 16:27:36 2026\n"
+            "\\misc\\wireless.hop_capture-2026-12-28-1850\\artifacts\n"
+            "  capture.pcap                        N     9000  Mon Dec 28 16:27:36 2026\n"
         )
         stderr = ""
 
@@ -86,7 +91,12 @@ def test_smb_listing_parses_names_and_is_empty_on_missing_prefix():
 
     module.subprocess.run = lambda *args, **kwargs: Ok()
     backend = module.Smb("//10.0.0.144/Overflow")
-    assert backend.list("") == ["@Recycle", "misc"], backend.list("")
+    expected = [
+        "misc/wireless.hop_capture-2026-12-28-1850/artifacts/capture.pcap",
+        "misc/wireless.hop_capture-2026-12-28-1850/manifest.json",
+    ]
+    assert backend.list("") == expected, backend.list("")
+    assert backend.list("misc/wireless.hop_capture-2026-12-28-1850/") == expected, backend.list("misc/")
     module.subprocess.run = lambda *args, **kwargs: Missing()
     assert backend.list("nope/") == []
 

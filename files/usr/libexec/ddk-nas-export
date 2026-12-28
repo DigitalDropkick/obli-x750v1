@@ -87,6 +87,28 @@ def parse_ls(output, prefix=''):
     return sorted(names)
 
 
+LS_TREE_LINE = re.compile(r'\s*(\S.*?)\s+([A-Za-z]+)\s+[0-9]+\s+[A-Za-z]+\s+[A-Za-z]+\s+\d+\s+[\d:]+\s+\d{4}\s*$')
+
+
+def parse_ls_tree(output):
+    """Files (not directories) from `recurse; ls`, as share-relative paths."""
+    current = ''
+    names = []
+    for line in output.splitlines():
+        stripped = line.strip()
+        if stripped.startswith('\\'):
+            current = stripped.lstrip('\\').replace('\\', '/')
+            continue
+        match = LS_TREE_LINE.match(line)
+        if not match:
+            continue
+        name = match.group(1).strip()
+        if not name or name in ('.', '..') or 'D' in match.group(2):
+            continue
+        names.append(current + '/' + name if current else name)
+    return sorted(names)
+
+
 class Smb:
     def __init__(self, share, user='', password_file=''):
         self.share = share
@@ -144,8 +166,8 @@ class Smb:
                 pass
 
     def list(self, prefix=''):
-        result = self._run(['ls ' + (prefix + '\\' if prefix else '') + '*'], check=False)
-        names = parse_ls(result.stdout, prefix)
+        result = self._run(['recurse', 'ls'], check=False)
+        names = [name for name in parse_ls_tree(result.stdout) if name.startswith(prefix)]
         if not names and result.returncode != 0:
             message = ' '.join(x.strip() for x in (result.stdout, result.stderr) if x.strip())
             if 'NT_STATUS_NO_SUCH_FILE' in message or 'NT_STATUS_OBJECT_NAME_NOT_FOUND' in message:
@@ -305,6 +327,8 @@ def selftest():
     sample = '  misc                                D        0  Mon Dec 28 16:27:25 2026\n  @Recycle                           DS        0  Mon Dec 28 16:25:11 2026\n'
     assert parse_ls(sample) == ['@Recycle', 'misc'], parse_ls(sample)
     assert parse_ls(sample, 'misc/') == ['misc/@Recycle', 'misc/misc']
+    tree = '\\misc\n  manifest.json   N      120  Mon Dec 28 16:27:25 2026\n  artifacts      D        0  Mon Dec 28 16:27:25 2026\n\\misc\\artifacts\n  capture.pcap   N     9000  Mon Dec 28 16:27:25 2026\n'
+    assert parse_ls_tree(tree) == ['misc/artifacts/capture.pcap', 'misc/manifest.json'], parse_ls_tree(tree)
     print('DDK_NAS_EXPORT_OK', json.dumps(result, sort_keys=True))
 
 
