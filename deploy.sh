@@ -12,7 +12,7 @@ if [[ "$target" != "root@192.168.8.1" && "$target" != "root@100.122.115.85" && "
 	exit 64
 fi
 
-"$project_root/scripts/validate-local.sh"
+PYTHONDONTWRITEBYTECODE=1 "$project_root/scripts/validate-local.sh"
 
 ssh_args=(-o ConnectTimeout=10 -o StrictHostKeyChecking=yes)
 if [[ -n "$control_path" ]]; then
@@ -26,7 +26,7 @@ fi
 printf 'Deploying Digital Dropkick Field Console to %s\n' "$target"
 printf 'The remote installer will stop before writes unless identity, extroot, swap, space, and LuCI checks pass.\n'
 
-tar -C "$project_root" -czf - files scripts/router-install.sh scripts/router-rollback.sh |
+tar -C "$project_root" --exclude='__pycache__' --exclude='*.pyc' -czf - files scripts/router-install.sh scripts/router-rollback.sh |
 	ssh "${ssh_args[@]}" "$target" '
 		set -eu
 		stage="$(mktemp -d /tmp/ddk-field-console-deploy.XXXXXX)"
