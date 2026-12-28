@@ -58,7 +58,7 @@ SHA=$(git rev-parse HEAD)
 REMOTE=$(git ls-remote obli "refs/heads/$BRANCH" | cut -f1)
 [ "$SHA" = "$REMOTE" ] || { echo "push did not land: local $SHA remote $REMOTE" >&2; exit 1; }
 
-tar --exclude=.git --exclude=__pycache__ -czf /tmp/x750v1-ship.tgz .
+tar --exclude=.git --exclude='*/__pycache__' --exclude='*/__pycache__/*' --exclude='*.pyc' -czf /tmp/x750v1-ship.tgz .
 scp -q /tmp/x750v1-ship.tgz "$ACER:/tmp/"
 ssh "$ACER" "set -e; rm -rf ~/x750v1-deploy-new; mkdir -p ~/x750v1-deploy-new; tar -xzf /tmp/x750v1-ship.tgz -C ~/x750v1-deploy-new; cd ~/x750v1-deploy-new; git init -q; git add -A; git -c user.email=riff@ddk -c user.name=riff commit -qm $SHA; DDK_TARGET=$TARGET sshpass -f ~/.router-pass ./deploy.sh > /tmp/deploy.log 2>&1 || { tail -25 /tmp/deploy.log; exit 1; }; tail -3 /tmp/deploy.log"
 
