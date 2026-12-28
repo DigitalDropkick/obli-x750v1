@@ -35,6 +35,37 @@ def mac_part(value):
     return part(text, '') if re.fullmatch(r'[0-9a-f]{2}(-[0-9a-f]{2}){5}', text) else ''
 
 
+RESUMABLE = ('wireless.hop_capture', 'wireless.continuous', 'wireless.pmkid')
+RESUME_WINDOW = 12 * 3600
+
+
+def resume_pointer(action):
+    return STATE_ROOT / ('resume-' + part(action, 'scan') + '.json')
+
+
+def resume_folder(action, key, now=None):
+    """Folder of the last export for this action, if it is recent enough to continue."""
+    pointer = resume_pointer(action)
+    try:
+        record = json.loads(pointer.read_text())
+    except Exception:
+        return ''
+    folder = record.get('folder') or ''
+    updated = record.get('updated_at')
+    now = int(time.time()) if now is None else now
+    if not folder.startswith(key + '/') or not isinstance(updated, int):
+        return ''
+    if now - updated > RESUME_WINDOW:
+        return ''
+    return folder
+
+
+def remember_folder(action, folder):
+    pointer = resume_pointer(action)
+    pointer.parent.mkdir(parents=True, exist_ok=True)
+    pointer.write_text(json.dumps({'folder': folder, 'updated_at': int(time.time())}))
+
+
 def folder_for(metadata):
     """<bssid-or-client-or-ssid>/<scan-name>-<YYYY-MM-DD>-<HHMM>"""
     options = metadata.get('options') or {}
@@ -126,7 +157,7 @@ class Smb:
     def _run(self, commands, check=True):
         result = subprocess.run(
             ['smbclient', self.share, '-s', '/dev/null', *self._auth(), '-c', '; '.join(commands)],
-            capture_output=True, text=True, timeout=120,
+            capture_output=True, text=True, timeout=900,
         )
         if check and result.returncode != 0:
             raise RuntimeError(' '.join(x.strip() for x in (result.stdout, result.stderr) if x.strip())[:200])
@@ -211,7 +242,7 @@ def envelope_id(job_id):
     return hashlib.sha256(('field-evidence/v1\0x750\0' + job_id).encode()).hexdigest()
 
 
-def export(job_id, backend=None, config_path=CONFIG_PATH):
+def export(job_id, backend=None, config_path=None):
     """Copy a sealed job's receipt + artifacts to the NAS. Manifest goes last."""
     backend = backend or backend_from_config(config_path)
     job_dir = JOB_ROOT / job_id
@@ -219,6 +250,11 @@ def export(job_id, backend=None, config_path=CONFIG_PATH):
         job_dir = SAVED_ROOT / job_id
     metadata = json.loads((job_dir / 'metadata.json').read_text())
     folder = folder_for(metadata)
+    resumed = False
+    if metadata.get('action_id') in RESUMABLE:
+        previous = resume_folder(metadata['action_id'], folder.split('/')[0])
+        if previous:
+            folder, resumed = previous, True
     try:
         receipt_dir = OUTBOX_ROOT / envelope_id(job_id)
         record = {}
@@ -252,10 +288,13 @@ def export(job_id, backend=None, config_path=CONFIG_PATH):
             'options': metadata.get('options') or {},
             'created_at': metadata.get('created_at'),
             'exported_at': int(time.time()),
+            'resumed': resumed,
             'files': files,
         }
         backend.put(folder + '/manifest.json',
                     json.dumps(manifest, sort_keys=True, indent=1).encode())
+        if metadata.get('action_id') in RESUMABLE:
+            remember_folder(metadata['action_id'], folder)
         write_state(job_id, 'exported', folder=folder)
         return {'state': 'exported', 'folder': folder, 'files': len(files)}
     except Exception as error:  # noqa: BLE001 - reason is recorded for the screen
@@ -283,7 +322,7 @@ def pending_jobs():
     return jobs
 
 
-def export_pending(backend=None, config_path=CONFIG_PATH):
+def export_pending(backend=None, config_path=None):
     backend = backend or backend_from_config(config_path)
     results = {}
     for job_id in pending_jobs():

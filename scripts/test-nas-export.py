@@ -4,6 +4,7 @@ import contextlib
 import importlib.machinery
 import importlib.util
 import io
+import json
 import pathlib
 import sys
 import tempfile
@@ -118,12 +119,73 @@ def test_put_b64_round_trip_through_local_backend():
         assert stored.read_bytes() == b"hello", stored
 
 
+def _export_env(module, root):
+    share = pathlib.Path(root) / "share"
+    share.mkdir()
+    config = pathlib.Path(root) / "nas.json"
+    config.write_text('{"backend": "local", "root": "' + str(share) + '"}')
+    module.CONFIG_PATH = config
+    module.JOB_ROOT = pathlib.Path(root) / "jobs"
+    module.SAVED_ROOT = pathlib.Path(root) / "saved"
+    module.ARTIFACT_ROOT = pathlib.Path(root) / "artifacts"
+    module.OUTBOX_ROOT = pathlib.Path(root) / "outbox"
+    module.STATE_ROOT = pathlib.Path(root) / "state"
+    return share
+
+
+def _hop_job(module, root, job_id, created_at):
+    job = pathlib.Path(root) / "jobs" / job_id
+    job.mkdir(parents=True)
+    (pathlib.Path(root) / "artifacts" / job_id).mkdir(parents=True)
+    (pathlib.Path(root) / "artifacts" / job_id / "hop.txt").write_text("hop\n")
+    (job / "metadata.json").write_text(json.dumps({
+        "action_id": "wireless.hop_capture",
+        "label": "Wide band hop capture",
+        "options": {"phy": "both"},
+        "created_at": created_at,
+        "artifacts": [{"name": "hop.txt", "sha256": "x"}],
+    }))
+    return job_id
+
+
+def test_hop_capture_resumes_the_same_folder_within_the_window():
+    import json as _json
+    module = load()
+    with tempfile.TemporaryDirectory() as root:
+        share = _export_env(module, root)
+        first = _hop_job(module, root, "job-1798483820-16615", 1798483820)
+        second = _hop_job(module, root, "job-1798490000-22222", 1798490000)
+        one = module.export(first)
+        two = module.export(second)
+        assert one["folder"] == two["folder"], (one, two)
+        assert two["folder"].startswith("misc/wireless.hop_capture-"), two
+        manifests = sorted(p.name for p in (share / two["folder"]).iterdir())
+        assert manifests == ["artifacts", "manifest.json"], manifests
+
+
+def test_stale_resume_pointer_starts_a_new_folder():
+    module = load()
+    with tempfile.TemporaryDirectory() as root:
+        _export_env(module, root)
+        first = _hop_job(module, root, "job-1798483820-16615", 1798483820)
+        one = module.export(first)
+        pointer = module.resume_pointer("wireless.hop_capture")
+        record = json.loads(pointer.read_text())
+        record["updated_at"] -= module.RESUME_WINDOW + 60
+        pointer.write_text(json.dumps(record))
+        second = _hop_job(module, root, "job-1798490000-22222", 1798490000)
+        two = module.export(second)
+        assert two["folder"] != one["folder"], (one, two)
+
+
 def main():
     tests = [
         test_empty_local_listing_exits_zero_with_empty_array,
         test_backend_failure_exits_nonzero_with_error_on_stderr,
         test_smb_listing_parses_names_and_is_empty_on_missing_prefix,
         test_put_b64_round_trip_through_local_backend,
+        test_hop_capture_resumes_the_same_folder_within_the_window,
+        test_stale_resume_pointer_starts_a_new_folder,
     ]
     for test in tests:
         test()
