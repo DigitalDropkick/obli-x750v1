@@ -21,9 +21,12 @@ done
 
 mon="ddkt$$"
 tp=""
+lr=""
 cleanup() {
 	[ -n "$tp" ] && kill "$tp" 2>/dev/null
 	[ -n "$tp" ] && wait "$tp" 2>/dev/null
+	[ -n "$lr" ] && kill "$lr" 2>/dev/null
+	[ -n "$lr" ] && wait "$lr" 2>/dev/null
 	iw dev "$mon" del 2>/dev/null
 	[ -n "$radio" ] && ubus call network.wireless up '{"device":"'"$radio"'"}' >/dev/null 2>&1
 	exit 0
@@ -39,11 +42,13 @@ iw phy "$phy" interface add "$mon" type monitor 2>/dev/null || { echo "Cannot cr
 ip link set "$mon" up
 sleep 1
 iw dev "$mon" set channel "$channel" 2>/dev/null
-filter="wlan host $bssid"
-[ -n "$client" ] && filter="$filter and wlan host $client"
+filter="(wlan host $bssid or wlan type mgt subtype probe-req)"
+[ -n "$client" ] && filter="((wlan host $bssid and wlan host $client) or wlan type mgt subtype probe-req)"
 echo "Capturing $filter on $mon channel $channel"
-tcpdump -i "$mon" -s 0 -U -w "$out" "$filter" 2>/dev/null &
+tcpdump -i "$mon" -s 0 -U -y IEEE802_11_RADIO -w "$out" "$filter" 2>/dev/null &
 tp=$!
+python3 /usr/libexec/ddk-live-reader "$out" "$dir/live.txt" "$dir/live.json" 1 >/dev/null 2>&1 &
+lr=$!
 wait "$tp"
 size="$(wc -c < "$out" 2>/dev/null || echo 0)"
 echo "Capture saved: $out ($size bytes)"

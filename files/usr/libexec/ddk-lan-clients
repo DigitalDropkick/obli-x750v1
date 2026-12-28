@@ -1,0 +1,5 @@
+#!/bin/sh
+# Read-only LAN client names: DHCP lease hostnames, ARP IP/MAC pairs and the
+# offline OUI vendor table. No network access; prints the console's JSON.
+set -u
+exec /usr/libexec/ddk-console clients

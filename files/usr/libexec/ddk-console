@@ -2381,6 +2381,19 @@ local function remove_tree(path)
 	return removed
 end
 
+local function handshake_verdict(job_id, metadata)
+	if type(metadata) ~= "table" or metadata.action_id ~= "wireless.handshake" then return nil end
+	local text = fs.readfile(ARTIFACT_ROOT .. "/" .. job_id .. "/handshake.txt")
+	if not text then return nil end
+	local first = text:match("^([^\n]*)") or ""
+	if first:find("^HANDSHAKE CAPTURED") then
+		return { valid = true, pair = text:match("pair:%s*([^\n]+)") }
+	end
+	local reason = first:match("^NO VALID HANDSHAKE:%s*(.-)%s*$")
+	if reason then return { valid = false, reason = reason } end
+	return nil
+end
+
 local function job_state(job_id)
 	local base = JOB_ROOT .. "/" .. job_id
 	local saved = fs.lstat(SAVED_ROOT .. "/" .. job_id .. "/metadata.json") ~= nil
@@ -2462,12 +2475,91 @@ local function job_state(job_id)
 		artifact = artifact,
 		artifacts = artifacts,
 		live_artifacts = live_artifacts,
+		handshake = handshake_verdict(job_id, metadata),
 		stdout = stdout or "",
 		stderr = stderr or "",
 		stdout_truncated = stdout_truncated,
 		stderr_truncated = stderr_truncated
 	}
 	return result
+end
+
+local LIVE_LINES_MAX = 400
+local LIVE_BYTES_MAX = 65536
+local function job_live(job_id, cursor)
+	if not valid_job_id(job_id) then return nil, "Invalid DDK job ID" end
+	local state = job_state(job_id)
+	if not state then return nil, "Job not found" end
+	local base = state.saved and (SAVED_ROOT .. "/" .. job_id) or (JOB_ROOT .. "/" .. job_id)
+	local dirs = { ARTIFACT_ROOT .. "/" .. job_id, base }
+	local txt, js
+	for _, dir in ipairs(dirs) do
+		if not txt and fs.lstat(dir .. "/live.txt") then txt = dir .. "/live.txt" end
+		if not js and fs.lstat(dir .. "/live.json") then js = dir .. "/live.json" end
+	end
+	local started = tonumber(state.started_at) or 0
+	local ended = tonumber(state.finished_at) or os.time()
+	local out = {
+		cursor = tonumber(cursor) or 0,
+		lines = {},
+		counts = { frames = 0, eapol = 0, bytes = 0, seconds = math.max(0, ended - started) },
+		status = state.status,
+		empty = false
+	}
+	if not txt then
+		out.empty = true
+		out.cursor = 0
+		return out
+	end
+	local meta = js and parse_json(fs.readfile(js)) or nil
+	local stat = fs.lstat(txt)
+	local size = stat and stat.size or 0
+	local base_off = meta and tonumber(meta.base) or 0
+	local want = tonumber(cursor) or 0
+	if want < base_off or want > base_off + size then want = base_off end
+	local handle = io.open(txt, "rb")
+	if handle then
+		handle:seek("set", want - base_off)
+		local data = handle:read(math.min(LIVE_BYTES_MAX, base_off + size - want))
+		handle:close()
+		if data and #data > 0 then
+			local count = 0
+			local pos = 1
+			while count < LIVE_LINES_MAX do
+				local nl = data:find("\n", pos, true)
+				if not nl then break end
+				out.lines[#out.lines + 1] = data:sub(pos, nl - 1)
+				pos = nl + 1
+				count = count + 1
+			end
+			want = want + (pos - 1)
+		end
+	end
+	out.cursor = want
+	if meta then
+		out.counts = {
+			frames = tonumber(meta.frames) or 0,
+			eapol = tonumber(meta.eapol) or 0,
+			bytes = tonumber(meta.bytes) or 0,
+			assoc = tonumber(meta.assoc) or 0,
+			probes = tonumber(meta.probes) or 0,
+			encrypted = tonumber(meta.encrypted) or 0,
+			seconds = math.max(0, (tonumber(meta.ts) or ended) - started)
+		}
+		out.eapol_msgs = meta.eapol_msgs or {}
+		out.pmkid = meta.pmkid == true
+		out.unsupported = meta.unsupported == true
+		out.linktype = meta.linktype
+		if type(meta.per_mac) == "table" then
+			local macs = {}
+			for mac, n in pairs(meta.per_mac) do macs[#macs + 1] = { mac = mac, frames = n } end
+			table.sort(macs, function(a, b) return a.frames > b.frames end)
+			local top = {}
+			for i = 1, math.min(#macs, 24) do top[i] = macs[i] end
+			out.macs = top
+		end
+	end
+	return out
 end
 
 local function job_process_active(job_id)
@@ -3156,7 +3248,8 @@ local function list_jobs(brief)
 							},
 							artifact = state.artifact,
 							artifacts = state.artifacts,
-							live_artifacts = state.live_artifacts
+							live_artifacts = state.live_artifacts,
+							handshake = state.handshake
 						}
 					end
 					if state then jobs[#jobs + 1] = state; seen[name] = true end
@@ -3371,6 +3464,79 @@ local function oui_lookup(macs)
 	return out
 end
 
+-- luci.jsonc drops nil keys; a function value serialises as JSON null.
+local JSON_NULL = function() end
+
+-- Read-only LAN client names: dnsmasq leases (hostname) plus the ARP table
+-- (live IP/MAC), with the offline OUI table for vendor. No network access.
+local function lan_clients()
+	local entries, order = {}, {}
+	local function entry(mac, ip, iface)
+		local hex = tostring(mac or ""):gsub("[^%x]", ""):upper()
+		if #hex ~= 12 then return nil end
+		local item = entries[hex]
+		if not item then
+			item = {
+				mac = hex:sub(1, 2) .. ":" .. hex:sub(3, 4) .. ":" .. hex:sub(5, 6) .. ":" ..
+					hex:sub(7, 8) .. ":" .. hex:sub(9, 10) .. ":" .. hex:sub(11, 12),
+				ip = "", iface = nil, hostname = nil,
+			}
+			entries[hex] = item
+			order[#order + 1] = hex
+		end
+		if ip and ip ~= "" and item.ip == "" then item.ip = ip end
+		if iface and iface ~= "" and not item.iface then item.iface = iface end
+		return item
+	end
+	-- dnsmasq leases: <expiry> <mac> <ip> <hostname> <client-id>
+	local leases = io.open("/tmp/dhcp.leases", "r")
+	if leases then
+		for line in leases:lines() do
+			local _, mac, ip, hostname = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+			if mac then
+				local item = entry(mac, ip, "br-lan")
+				if item and hostname and hostname ~= "*" and hostname ~= "" then item.hostname = hostname end
+			end
+		end
+		leases:close()
+	end
+	-- /proc/net/arp: IP type flags mac mask device
+	local arp = io.open("/proc/net/arp", "r")
+	if arp then
+		local first = true
+		for line in arp:lines() do
+			if first then
+				first = false
+			else
+				local ip, _, flags, mac, _, device = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+				if ip and mac and mac ~= "00:00:00:00:00:00" and flags ~= "0x0" then entry(mac, ip, device) end
+			end
+		end
+		arp:close()
+	end
+	local macs = {}
+	for _, hex in ipairs(order) do macs[#macs + 1] = entries[hex].mac end
+	local vendors = {}
+	if #macs > 0 then
+		for i, item in ipairs(oui_lookup(macs)) do vendors[i] = item.vendor end
+	end
+	local out = {}
+	for i, hex in ipairs(order) do
+		local item = entries[hex]
+		local vendor = vendors[i]
+		if vendor == "" then vendor = nil end
+		out[#out + 1] = {
+			mac = item.mac,
+			ip = item.ip,
+			iface = item.iface or JSON_NULL,
+			hostname = item.hostname or JSON_NULL,
+			vendor = vendor or JSON_NULL,
+			vendor_source = vendor and "oui-table" or JSON_NULL,
+		}
+	end
+	return { clients = out, count = #out }
+end
+
 local verb = arg[1]
 
 if verb == "status" and #arg == 1 then
@@ -3453,6 +3619,10 @@ elseif verb == "job" and arg[2] == "status" and #arg == 3 then
 	local state = job_state(arg[3])
 	if not state then respond(false, nil, "Job not found", "JOB_NOT_FOUND") end
 	respond(true, state)
+elseif verb == "job" and arg[2] == "live" and (#arg == 3 or #arg == 4) then
+	local live, err = job_live(arg[3], arg[4])
+	if not live then respond(false, nil, err, "JOB_LIVE_REJECTED") end
+	respond(true, live)
 elseif verb == "job" and arg[2] == "stop" and #arg == 3 then
 	local state, err = stop_job(arg[3])
 	if not state then respond(false, nil, err, "JOB_STOP_REJECTED") end
@@ -3666,6 +3836,8 @@ elseif verb == "wordlists705" and (#arg == 1 or #arg == 2) then
 		return a.name < b.name
 	end)
 	respond(true, list)
+elseif verb == "clients" and #arg == 1 then
+	respond(true, lan_clients())
 elseif verb == "oui" and #arg >= 2 and #arg <= 33 then
 	local macs = {}
 	for i = 2, #arg do

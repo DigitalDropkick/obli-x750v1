@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Read a capture PCAP and print what its RadioTap/802.11 frames say.
+
+Usage:
+  ddk-ie-parse aps FILE [CH] -> bssid<TAB>channel<TAB>ssid<TAB>signal<TAB>security<TAB>model
+  ddk-ie-parse clients FILE BSSID -> one client MAC per line, busiest first
+
+Uses ddk_wireless.py; no third-party packages.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ddk_wireless as W  # noqa: E402
+
+
+def read_all(path):
+    reader = W.PcapReader(path)
+    frames = []
+    while True:
+        batch = reader.read()
+        if not batch:
+            break
+        frames.extend(batch)
+    return frames
+
+
+def cmd_aps(path, fallback=""):
+    best = {}
+    for fr in read_all(path):
+        if fr["type"] != 0 or fr["subtype"] not in (8, 5):
+            continue
+        bssid = W.mac(fr["addr3"])
+        sig = fr.get("signal")
+        row = best.get(bssid)
+        if row is None or (sig is not None and (row["signal"] is None or sig > row["signal"])):
+            sec = fr.get("security") or {}
+            man, model = fr.get("wps") or (None, None)
+            best[bssid] = {
+                "bssid": bssid,
+                "channel": fr.get("channel") or fallback,
+                "ssid": fr.get("ssid") or "",
+                "signal": sig,
+                "security": sec.get("label", ""),
+                "model": model or "",
+                "manufacturer": man or "",
+            }
+    for row in best.values():
+        print("\t".join([
+            row["bssid"], str(row["channel"]), row["ssid"],
+            "" if row["signal"] is None else str(row["signal"]),
+            row["security"], row["model"],
+        ]))
+
+
+def cmd_clients(path, bssid):
+    counts = {}
+    for fr in read_all(path):
+        addrs = [fr.get("addr1"), fr.get("addr2"), fr.get("addr3")]
+        macs = [W.mac(a) for a in addrs if a and len(a) == 6]
+        if bssid not in macs:
+            continue
+        for a in addrs:
+            if not a or len(a) != 6:
+                continue
+            if a == W.BCAST or a == W.ZERO or a[0] & 1:
+                continue
+            m = W.mac(a)
+            if m == bssid:
+                continue
+            counts[m] = counts.get(m, 0) + 1
+    for m, _ in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:12]:
+        print(m)
+
+
+def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == "aps":
+        cmd_aps(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "")
+        return 0
+    if len(sys.argv) >= 4 and sys.argv[1] == "clients":
+        cmd_clients(sys.argv[2], sys.argv[3].lower())
+        return 0
+    sys.stderr.write(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

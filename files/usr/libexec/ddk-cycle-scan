@@ -38,6 +38,8 @@ channels_of() {
 mon=""
 mon_phy=""
 mon_ch=""
+tp=""
+lr=""
 radio_down() {
 	r="$(radio_of "$1")"
 	[ -n "$r" ] || return 0
@@ -80,6 +82,8 @@ mon_channel() {
 
 cleanup() {
 	trap - TERM INT EXIT
+	[ -n "$tp" ] && kill "$tp" 2>/dev/null
+	[ -n "$lr" ] && kill "$lr" 2>/dev/null
 	mon_stop
 	for phy in $phys; do radio_up "$phy"; done
 	echo "Stopped. Radios restored."
@@ -89,22 +93,34 @@ trap cleanup TERM INT EXIT
 
 capture() {
 	file="$1"; secs="$2"; filter="${3:-}"
+	: > "$dir/live.txt"
+	rm -f "$dir/live.json"
 	if [ -n "$filter" ]; then
-		tcpdump -i "$mon" -s 0 -U -w "$dir/$file" "$filter" 2>/dev/null &
+		tcpdump -i "$mon" -s 0 -U -y IEEE802_11_RADIO -w "$dir/$file" "$filter" 2>/dev/null &
 	else
-		tcpdump -i "$mon" -s 0 -U -w "$dir/$file" 2>/dev/null &
+		tcpdump -i "$mon" -s 0 -U -y IEEE802_11_RADIO -w "$dir/$file" 2>/dev/null &
 	fi
 	tp=$!
+	python3 /usr/libexec/ddk-live-reader "$dir/$file" "$dir/live.txt" "$dir/live.json" 1 >/dev/null 2>&1 &
+	lr=$!
 	sleep "$secs"
 	kill "$tp" 2>/dev/null
 	wait "$tp" 2>/dev/null
 	tp=""
+	kill "$lr" 2>/dev/null
+	wait "$lr" 2>/dev/null
+	lr=""
 }
 
 record() {
 	name="$1"; phy="$2"; freq="$3"; ch="$4"
+	shift 4
 	size="$(wc -c < "$dir/$name" 2>/dev/null || echo 0)"
-	printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$phy" "$freq" "$ch" "$size" >> "$manifest"
+	line="$(printf '%s	%s	%s	%s	%s' "$name" "$phy" "$freq" "$ch" "$size")"
+	for extra in "$@"; do
+		line="$line	$extra"
+	done
+	printf '%s\n' "$line" >> "$manifest"
 	tail -c 1048576 "$manifest" > "$manifest.next" 2>/dev/null && mv "$manifest.next" "$manifest" || rm -f "$manifest.next"
 	echo "Saved $name ($size bytes)"
 }
@@ -166,11 +182,11 @@ while :; do
 			name="cycle-r${round}-survey-${phy}-ch${ch}.pcap"
 			capture "$name" "$slot"
 			record "$name" "$phy" "$freq" "$ch"
-			aps="$aps$(tcpdump -r "$dir/$name" -n -e 2>/dev/null | sed -n 's/.*BSSID:\([0-9a-f:]\{17\}\).*\(Beacon\|Probe Response\) (\([^)]*\)).*CH: *\([0-9]*\).*/\1\t\4\t\3/p' | sort -u)
+			aps="$aps$(python3 /usr/libexec/ddk-ie-parse aps "$dir/$name" "$ch" 2>/dev/null)
 "
 		done
 	done
-	aps="$(printf '%s\n' "$aps" | awk -F'\t' 'NF>=3 && $1!="" { if (!seen[$1]++) print }')"
+	aps="$(printf '%s\n' "$aps" | awk -F'\t' 'NF>=3 && $1!="" { if (!($1 in best) || $4+0 > best[$1]+0) { best[$1]=$4+0; line[$1]=$0 } } END { for (k in line) print line[k] }')"
 	count="$(printf '%s\n' "$aps" | grep -c . || true)"
 	echo "Round $round: $count access points found"
 	[ "$count" -gt 0 ] || { sleep 5; continue; }
@@ -181,6 +197,9 @@ while :; do
 		bssid="$(printf '%s' "$ap" | cut -f1)"
 		ch="$(printf '%s' "$ap" | cut -f2)"
 		ssid="$(printf '%s' "$ap" | cut -f3)"
+		signal="$(printf '%s' "$ap" | cut -f4)"
+		security="$(printf '%s' "$ap" | cut -f5)"
+		model="$(printf '%s' "$ap" | cut -f6)"
 		phy="$(phy_for_channel "$ch")"
 		freq="$(freq_for_channel "$ch")"
 		[ -n "$phy" ] || continue
@@ -188,17 +207,21 @@ while :; do
 		mon_ensure "$phy" || continue
 		mon_channel "$ch"
 		name="cycle-r${round}-ap${index}-ch${ch}.pcap"
-		echo "Round $round: access point $index/$count $bssid ($ssid) channel $ch — ${ap_s}s"
-		capture "$name" "$ap_s" "wlan host $bssid"
-		record "$name" "$phy" "$freq" "$ch"
+		extra=""
+		[ -n "$signal" ] && extra="$extra · ${signal}dBm"
+		[ -n "$security" ] && extra="$extra · $security"
+		[ -n "$model" ] && extra="$extra · model \"$model\""
+		echo "Round $round: access point $index/$count $bssid ($ssid) channel $ch$extra — ${ap_s}s"
+		capture "$name" "$ap_s" "(wlan host $bssid or wlan type mgt subtype probe-req)"
+		record "$name" "$phy" "$freq" "$ch" "$signal" "$security" "$model"
 		prune
-		clients="$(tcpdump -r "$dir/$name" -n -e 2>/dev/null | grep -oE '(SA|DA):([0-9a-f]{2}:){5}[0-9a-f]{2}' | cut -d: -f2- | sort | uniq -c | sort -rn | awk -v ap="$bssid" '{ if ($2 != ap && $2 != "ff:ff:ff:ff:ff:ff" && $2 != "00:00:00:00:00:00" && substr($2,1,2) ~ /[02468ace]/) print $2 }' | head -12)"
+		clients="$(python3 /usr/libexec/ddk-ie-parse clients "$dir/$name" "$bssid" 2>/dev/null)"
 		cindex=0
 		for client in $clients; do
 			cindex=$((cindex + 1))
 			cname="cycle-r${round}-client${cindex}-ch${ch}.pcap"
 			echo "Round $round: client $client of $bssid channel $ch — ${client_s}s"
-			capture "$cname" "$client_s" "wlan host $bssid and wlan host $client"
+			capture "$cname" "$client_s" "((wlan host $bssid and wlan host $client) or wlan type mgt subtype probe-req)"
 			record "$cname" "$phy" "$freq" "$ch"
 			prune
 		done

@@ -13,6 +13,7 @@
 				"/usr/libexec/ddk-console job *": [ "exec" ],
 				"/usr/libexec/ddk-console report *": [ "exec" ],
 				"/usr/libexec/ddk-console settings *": [ "exec" ],
+				"/usr/libexec/ddk-console clients": [ "exec" ],
 				"/usr/libexec/ddk-console oui *": [ "exec" ],
 				"/usr/libexec/ddk-console capture *": [ "exec" ],
 				"/usr/libexec/ddk-console wordlists": [ "exec" ],

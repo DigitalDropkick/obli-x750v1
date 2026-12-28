@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Aggregate a growing capture PCAP into ~1 Hz text lines for the dashboard.
+
+Usage: ddk-live-reader PCAP LIVE_TXT LIVE_JSON [INTERVAL]
+
+Reads the PCAP incrementally, appends compact text lines to LIVE_TXT (one line
+per event class per second, counts instead of repetition) and rewrites
+LIVE_JSON with the cursor and counters. LIVE_TXT is capped at 256 KiB: the
+front is dropped and LIVE_JSON.base records how many bytes went, so a client
+cursor stays meaningful. Exits on SIGTERM/SIGINT.
+"""
+import json
+import os
+import signal
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ddk_wireless as W  # noqa: E402
+
+CAP = 262144
+KEEP = 131072
+SHORT = {"WPA2-PSK": "WPA2", "WPA3-SAE": "WPA3", "WPA2/WPA3": "WPA2/WPA3",
+         "WPA2-Enterprise": "WPA2-ENT", "WPA2-PSK/Enterprise": "WPA2-PSK/ENT",
+         "WPA-PSK": "WPA", "WPA": "WPA", "WEP": "WEP", "Open": "Open"}
+
+stop = False
+
+
+def _stop(_sig, _frame):
+    global stop
+    stop = True
+
+
+signal.signal(signal.SIGTERM, _stop)
+signal.signal(signal.SIGINT, _stop)
+
+
+def main():
+    if len(sys.argv) < 4:
+        sys.stderr.write("usage: ddk-live-reader PCAP LIVE_TXT LIVE_JSON [INTERVAL]\n")
+        return 2
+    pcap, txt_path, json_path = sys.argv[1], sys.argv[2], sys.argv[3]
+    interval = float(sys.argv[4]) if len(sys.argv) > 4 else 1.0
+    reader = W.PcapReader(pcap)
+    state = {
+        "base": 0, "cursor": 0, "lines": 0, "frames": 0, "bytes": 0,
+        "eapol": 0, "eapol_msgs": [], "pmkid": False, "per_mac": {},
+        "assoc": 0, "probes": 0, "encrypted": 0, "unsupported": False,
+        "linktype": None, "ts": int(time.time()),
+    }
+    ssid_of = {}
+    sec_of = {}
+    last_size = 0
+    while not stop:
+        frames = reader.read()
+        try:
+            size = os.path.getsize(pcap)
+        except OSError:
+            size = last_size
+        delta = max(0, size - last_size)
+        last_size = size
+        state["bytes"] += delta
+        state["unsupported"] = reader.unsupported
+        state["linktype"] = reader.linktype
+        out = []
+        probes = []
+        beacons = []
+        assocs = []
+        eapols = []
+        dhcps = []
+        dnss = []
+        enc = 0
+        for fr in frames:
+            state["frames"] += 1
+            for key in ("addr1", "addr2", "addr3"):
+                m = fr.get(key) or b""
+                if len(m) == 6 and m != W.BCAST and m != W.ZERO and not (m[0] & 1):
+                    mac = W.mac(m)
+                    state["per_mac"][mac] = state["per_mac"].get(mac, 0) + 1
+            if fr["type"] == 0:
+                st = fr["subtype"]
+                if st in (8, 5):
+                    bssid = W.mac(fr["addr3"])
+                    if fr.get("ssid") is not None:
+                        ssid_of[bssid] = fr["ssid"]
+                    sec = fr.get("security")
+                    if sec:
+                        sec_of[bssid] = SHORT.get(sec["label"], sec["label"])
+                    if st == 8:
+                        beacons.append((fr, bssid))
+                elif st == 4:
+                    probes.append(fr)
+                    state["probes"] += 1
+                elif st in (0, 2):
+                    assocs.append(fr)
+                    state["assoc"] += 1
+            elif fr["type"] == 2:
+                if fr.get("eapol"):
+                    info = fr["eapol"]
+                    state["eapol"] += 1
+                    if info["msg"] not in state["eapol_msgs"]:
+                        state["eapol_msgs"].append(info["msg"])
+                    if info.get("pmkid"):
+                        state["pmkid"] = True
+                    eapols.append((fr, info))
+                elif fr.get("dhcp_host"):
+                    dhcps.append(fr)
+                elif fr.get("dns_query"):
+                    dnss.append(fr)
+                elif fr.get("protected"):
+                    enc += 1
+        state["encrypted"] += enc
+        stamp = time.strftime("%H:%M:%S", time.gmtime())
+        if probes:
+            if len(probes) == 1:
+                p = probes[0]
+                ssid = p.get("ssid") or "*"
+                sig = p.get("signal")
+                out.append('%s probe  %s  "%s"  %s' % (
+                    stamp, W.short_mac(p["addr2"]), ssid,
+                    ("%ddBm" % sig) if sig is not None else "rssi ?"))
+            else:
+                out.append("%s probes %d in 1s" % (stamp, len(probes)))
+        if beacons:
+            seen = {}
+            for fr, bssid in beacons:
+                if bssid not in seen:
+                    seen[bssid] = fr
+            items = list(seen.items())[:2]
+            for bssid, fr in items:
+                ssid = ssid_of.get(bssid) or "*"
+                ch = fr.get("channel") or "?"
+                sec = sec_of.get(bssid, "?")
+                sig = fr.get("signal")
+                out.append("%s beacon %s  ch%s  %s  rssi %s" % (
+                    stamp, ssid, ch, sec,
+                    sig if sig is not None else "?"))
+            if len(seen) > 2:
+                out.append("%s beacons %d APs in 1s" % (stamp, len(seen)))
+        if assocs:
+            fr = assocs[0]
+            bssid = W.mac(fr["addr1"])
+            out.append("%s assoc  %s -> %s%s" % (
+                stamp, W.short_mac(fr["addr2"]), ssid_of.get(bssid) or bssid,
+                (" x%d" % len(assocs)) if len(assocs) > 1 else ""))
+        if eapols:
+            fr, info = eapols[0]
+            bssid = W.mac(fr["addr1"])
+            out.append("%s eapol  %s %s -> %s%s" % (
+                stamp, info["msg"], W.short_mac(fr["addr2"]),
+                ssid_of.get(bssid) or bssid,
+                (" x%d" % len(eapols)) if len(eapols) > 1 else ""))
+        if dhcps:
+            fr = dhcps[0]
+            out.append('%s dhcp   %s host "%s"' % (
+                stamp, W.short_mac(fr["addr2"]), fr["dhcp_host"]))
+        if dnss:
+            fr = dnss[0]
+            out.append("%s dns    %s query %s" % (
+                stamp, W.short_mac(fr["addr2"]), fr["dns_query"]))
+        if enc:
+            label = "encrypted"
+            if len(sec_of) == 1:
+                label = next(iter(sec_of.values()))
+            out.append("%s enc    %s  %d frames (text not readable)" % (
+                stamp, label, enc))
+        if out:
+            try:
+                with open(txt_path, "a") as handle:
+                    handle.write("\n".join(out) + "\n")
+                state["lines"] += len(out)
+            except OSError:
+                pass
+        try:
+            tsize = os.path.getsize(txt_path)
+        except OSError:
+            tsize = 0
+        if tsize > CAP:
+            try:
+                with open(txt_path, "rb") as handle:
+                    handle.seek(tsize - KEEP)
+                    tail = handle.read(KEEP)
+                cut = tail.find(b"\n")
+                if cut >= 0:
+                    tail = tail[cut + 1:]
+                with open(txt_path, "wb") as handle:
+                    handle.write(tail)
+                state["base"] += tsize - len(tail)
+                tsize = len(tail)
+            except OSError:
+                pass
+        state["cursor"] = state["base"] + tsize
+        state["ts"] = int(time.time())
+        tmp = json_path + ".tmp"
+        try:
+            with open(tmp, "w") as handle:
+                json.dump(state, handle, separators=(",", ":"))
+            os.replace(tmp, json_path)
+        except OSError:
+            pass
+        time.sleep(interval)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

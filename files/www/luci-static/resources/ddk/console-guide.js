@@ -47,6 +47,15 @@
 			requires: 'Select the interface or target for this job. Use an endpoint you manage for active tests.',
 			native: ['nmap', 'arp-scan', 'fping', 'dig']
 		},
+		'lan.clients': {
+			name: 'LAN client names',
+			summary: 'List LAN clients with their DHCP hostname and offline OUI vendor.',
+			output: 'MAC, IP, hostname and vendor per client',
+			module: 'network-discovery',
+			group: 'network',
+			requires: 'Reads the router DHCP leases, the ARP table and the local OUI table. No network access; a missing hostname or vendor stays unknown.',
+			native: ['ddk-console']
+		},
 		'network.interfaces': {
 			name: 'Network interfaces',
 			summary: 'Inspect addresses and link state on the router.',
@@ -122,10 +131,10 @@
 		'wireless.handshake': {
 			name: 'Capture a WPA handshake',
 			summary: 'Take the radio off its AP, tune to the target channel, deauth and capture the reconnect.',
-			output: 'Wireless PCAP with the handshake',
+			output: 'Wireless PCAP with the handshake, plus handshake.txt with the verdict',
 			module: 'wireless-diagnostics',
 			group: 'network',
-			requires: 'Select the radio, the access point channel and BSSID. The radio AP is restored when the job ends.',
+			requires: 'Select the radio, the access point channel and BSSID. Options: attempts (deauth rounds, default 3), burst (frames per round, default 5), mode (deauth, or sweep to deauth every client seen on the AP), width (20/40/80/160 or auto). The radio AP is restored when the job ends. handshake.txt says whether a valid M1+M2 or M2+M3 pair was seen; eapol seen but no pair is not a handshake.',
 			native: ['aircrack-ng', 'airmon-ng', 'horst', 'wavemon', 'iw', 'iwinfo']
 		},
 		'wireless.target_capture': {

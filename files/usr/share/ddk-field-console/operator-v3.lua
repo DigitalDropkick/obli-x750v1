@@ -51,6 +51,11 @@ define("network.arp_scan", "ARP discovery", "SECURITY", {"/usr/bin/arp-scan"}, c
 	p.resource="network-"..o.interface; return a
 end)
 
+define("lan.clients", "LAN client names", "INFO", {"/usr/libexec/ddk-lan-clients"}, common({}), function(o, c, p)
+	p.resource = "lan-clients"
+	return {"/usr/libexec/ddk-lan-clients"}
+end)
+
 define("network.fping", "Loss and latency monitor", "INFO", {"/usr/bin/fping"}, common({
 	field("targets", "Hosts or IP addresses", "target_list", {"127.0.0.1"}, { validation = "hosts" }),
 	choice("family", "Address family", {"ipv4","ipv6"}), integer("count", "Packets per host (0 = continuous)", 20, 0, 1000000),
@@ -296,7 +301,11 @@ define("wireless.handshake","Capture a WPA handshake (channel-aware deauth + cap
 	live("phy","Radio","wireless_phys"),integer("channel","Access point channel",1,1,196),
 	text("ap","Access point BSSID","00:00:00:00:00:00","mac"),
 	text("client","Client address (optional)","","optional_mac"),
-	integer("seconds","Seconds to wait for reconnect",20,5,300)
+	integer("seconds","Seconds to wait for reconnect",20,5,300),
+	integer("attempts","Deauth attempts",3,1,5),
+	integer("burst","Frames per burst",5,1,10),
+	choice("mode","Mode",{"deauth","passive"},"deauth"),
+	choice("width","Channel width",{"auto","20","40","80","160"},"auto")
 }),function(o,c,p)
 	local radio;for _,item in ipairs(c.wireless_phys or {}) do if item.value==o.phy then radio=item end end
 	assert(radio,"Select a current wireless radio")
@@ -306,8 +315,9 @@ define("wireless.handshake","Capture a WPA handshake (channel-aware deauth + cap
 	if o.client~="" then client=mac(o.client,"Client");assert(client~=ap,"Client and access point must differ") end
 	p.resource="wireless-handshake-"..o.phy;p.window=true
 	p.confirm="HANDSHAKE "..ap.." ON CHANNEL "..o.channel
-	p.artifacts={artifact("wireless.pcap",64*1048576,"wireless_capture")};p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
-	return {"/usr/libexec/ddk-handshake-capture",o.phy,tostring(o.channel),ap,client~="" and client or "@EMPTY@",tostring(o.seconds),"@ARTIFACT@/wireless.pcap"}
+	p.artifacts={artifact("wireless.pcap",64*1048576,"wireless_capture"),artifact("handshake.txt",65536,"handshake_verdict")}
+	p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
+	return {"/usr/libexec/ddk-handshake-capture",o.phy,tostring(o.channel),ap,client~="" and client or "@EMPTY@",tostring(o.seconds),"@ARTIFACT@/wireless.pcap",tostring(o.attempts),tostring(o.burst),o.mode,o.width}
 end)
 
 define("wireless.continuous","Continuous all-band all-channel collection","DISRUPTIVE",{"/usr/libexec/ddk-continuous-collect"},common({

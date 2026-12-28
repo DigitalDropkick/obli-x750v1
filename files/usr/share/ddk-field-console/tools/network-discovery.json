@@ -35,6 +35,14 @@
   "enabled": true,
   "actions": [
     {
+      "id": "lan.clients",
+      "label": "LAN client names",
+      "class": "INFO",
+      "execution": "job",
+      "parameter_schema": "operator-v1",
+      "enabled": true
+    },
+    {
       "id": "network.dns",
       "label": "DNS query",
       "class": "INFO",
