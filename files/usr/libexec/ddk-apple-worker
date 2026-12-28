@@ -24,8 +24,8 @@ job_dir="$job_root/$job_id"
 status_set() {
 	printf '%s\n' "$1" > "$job_dir/status.next"
 	mv "$job_dir/status.next" "$job_dir/status"
-	if [ "$1" = running ] && [ ! -e "$job_dir/started_at" ]; then printf '%s\n' "$(date +%s)" > "$job_dir/started_at"; fi
-	case "$1" in queued|running|stopping) ;; *) if [ ! -e "$job_dir/finished_at" ]; then printf '%s\n' "$(date +%s)" > "$job_dir/finished_at"; fi ;; esac
+	if [ "$1" = running ] && [ ! -e "$job_dir/started_at" ]; then printf '%s\n' "$(( $(date +%s) * 1000 ))" > "$job_dir/started_at"; fi
+	case "$1" in queued|running|stopping) ;; *) if [ ! -e "$job_dir/finished_at" ]; then printf '%s\n' "$(( $(date +%s) * 1000 ))" > "$job_dir/finished_at"; fi ;; esac
 	return 0
 }
 
@@ -267,7 +267,7 @@ fi
 
 if [ "$native_output" = "$native_error" ]; then "$@" > "$native_output" 2>&1 & else "$@" > "$native_output" 2> "$native_error" & fi
 native_pid=$!
-started_epoch="$(date +%s)"
+started_epoch="$(( $(date +%s) * 1000 ))"
 native_timeout="$wall_timeout"
 if [ "$action_id" = 'apple.mobile_capture' ] && [ "$operation" = 'syslog' ]; then
 	native_timeout="$(jsonfilter -i "$job_dir/metadata.json" -e '@.options.duration' 2>/dev/null || true)"
@@ -281,7 +281,7 @@ reserve_exhausted=0
 last_space_check=0
 
 while kill -0 "$native_pid" 2>/dev/null; do
-	now_epoch="$(date +%s)"
+	now_epoch="$(( $(date +%s) * 1000 ))"
 	if [ "$now_epoch" -ge "$deadline_epoch" ]; then timed_out=1; stop_pid "$native_pid"; break; fi
 	if [ -n "$monitored_file" ] && [ -f "$monitored_file" ]; then
 		monitored_size="$(stat -c '%s' "$monitored_file" 2>/dev/null || printf 0)"
