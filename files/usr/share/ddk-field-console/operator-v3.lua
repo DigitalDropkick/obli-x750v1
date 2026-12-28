@@ -355,7 +355,7 @@ define("wireless.pmkid","Active WPA capture (hcxdumptool): PMKIDs and handshakes
 	p.confirm="ACTIVE PMKID + HANDSHAKE CAPTURE ON "..o.phy.." "..o.band
 	p.artifacts={artifact("pmkid.pcapng",268435456,"wireless_capture"),artifact("pmkid.22000",8388608,"text")}
 	p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
-	return {"/usr/libexec/ddk-pmkid-capture",o.phy,o.band,tostring(o.duration),"@ARTIFACT@"}
+	return {"/usr/libexec/ddk-pmkid-capture",o.phy,o.band,tostring(o.duration),"@ARTIFACT@/pmkid.pcapng"}
 end)
 
 define("wireless.restore","Restore the Wi-Fi network (both radios back to access points)","DISRUPTIVE",{"/usr/libexec/ddk-wireless-restore"},common({}),function(o,c,p)
