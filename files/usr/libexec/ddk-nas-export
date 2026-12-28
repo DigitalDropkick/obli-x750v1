@@ -1,0 +1,309 @@
+#!/usr/bin/python3
+"""Export sealed job receipts and artifacts to the NAS share.
+
+Storage seam: list(prefix), put(relpath, bytes), get(relpath).
+Two backends: Local (a directory, used by tests) and Smb (shells smbclient).
+The router is the only SMB talker; the 705 reads listings and bytes over HTTP.
+"""
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+CONFIG_PATH = pathlib.Path('/etc/ddk-nas.json')
+JOB_ROOT = pathlib.Path('/tmp/ddk/jobs')
+SAVED_ROOT = pathlib.Path('/overlay/ddk-field-console/saved')
+ARTIFACT_ROOT = pathlib.Path('/overlay/ddk-field-console/artifacts')
+OUTBOX_ROOT = pathlib.Path('/overlay/ddk-field-console/field-evidence/v1')
+STATE_ROOT = pathlib.Path('/overlay/ddk-field-console/nas-export')
+SAFE = re.compile(r'[^a-z0-9._-]+')
+
+
+def part(value, fallback='unknown'):
+    """One path component: lowercase, [a-z0-9._-] only, 64-byte cap."""
+    text = SAFE.sub('-', str(value or '').strip().lower()).strip('-')
+    text = re.sub(r'-{2,}', '-', text)[:64].strip('-')
+    return text or fallback
+
+
+def mac_part(value):
+    text = str(value or '').strip().lower().replace(':', '-')
+    return part(text, '') if re.fullmatch(r'[0-9a-f]{2}(-[0-9a-f]{2}){5}', text) else ''
+
+
+def folder_for(metadata):
+    """<bssid-or-client-or-ssid>/<scan-name>-<YYYY-MM-DD>-<HHMM>"""
+    options = metadata.get('options') or {}
+    key = mac_part(options.get('bssid')) or mac_part(options.get('client')) \
+        or mac_part(options.get('mac')) or part(options.get('ssid'), '')
+    if not key:
+        key = 'misc'
+    created = metadata.get('created_at')
+    if not isinstance(created, int):
+        created = int(time.time())
+    stamp = time.strftime('%Y-%m-%d-%H%M', time.gmtime(created))
+    scan = part(metadata.get('action_id'), 'scan')
+    return key + '/' + scan + '-' + stamp
+
+
+class Local:
+    def __init__(self, root):
+        self.root = pathlib.Path(root)
+
+    def put(self, relpath, data):
+        target = self.root / relpath
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(target.name + '.part')
+        temporary.write_bytes(data)
+        temporary.replace(target)
+
+    def get(self, relpath):
+        return (self.root / relpath).read_bytes()
+
+    def list(self, prefix=''):
+        base = self.root / prefix if prefix else self.root
+        if not base.exists():
+            return []
+        return sorted(str(p.relative_to(self.root)) for p in base.rglob('*') if p.is_file())
+
+
+class Smb:
+    def __init__(self, share, user='', password_file=''):
+        self.share = share
+        self.user = user
+        self.password_file = password_file
+
+    def _auth(self):
+        if not self.user:
+            return ['-N']
+        password = ''
+        if self.password_file:
+            password = pathlib.Path(self.password_file).read_text().strip()
+        return ['-U', self.user + '%' + password]
+
+    def _run(self, commands, check=True):
+        result = subprocess.run(
+            ['smbclient', self.share, *self._auth(), '-c', '; '.join(commands)],
+            capture_output=True, text=True, timeout=120,
+        )
+        if check and result.returncode != 0:
+            raise RuntimeError((result.stderr or result.stdout).strip()[:200])
+        return result
+
+    def _mkdirs(self, relpath):
+        parts = relpath.split('/')[:-1]
+        commands = []
+        for index in range(len(parts)):
+            commands.append('mkdir ' + '/'.join(parts[:index + 1]))
+        if commands:
+            self._run(commands, check=False)
+
+    def put(self, relpath, data):
+        handle, temporary = tempfile.mkstemp(prefix='ddk-nas-')
+        try:
+            with os.fdopen(handle, 'wb') as stream:
+                stream.write(data)
+            self._mkdirs(relpath)
+            self._run(['put ' + temporary + ' ' + relpath])
+        finally:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+    def get(self, relpath):
+        handle, temporary = tempfile.mkstemp(prefix='ddk-nas-')
+        os.close(handle)
+        try:
+            self._run(['get ' + relpath + ' ' + temporary])
+            return pathlib.Path(temporary).read_bytes()
+        finally:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+    def list(self, prefix=''):
+        result = self._run(['ls ' + (prefix + '\\' if prefix else '') + '*'], check=False)
+        names = []
+        for line in result.stdout.splitlines():
+            match = re.match(r'\s*(\S.*?)\s+[A-Za-z]+\s+[0-9]+\s+\w+\s+\d+\s+[\d:]+\s+\d{4}\s*$', line)
+            if match:
+                name = match.group(1).strip()
+                if name not in ('.', '..'):
+                    names.append(prefix + name if prefix else name)
+        return sorted(names)
+
+
+def backend_from_config(path=CONFIG_PATH):
+    config = json.loads(pathlib.Path(path).read_text())
+    if config.get('backend') == 'local':
+        return Local(config['root'])
+    return Smb(config['share'], config.get('user', ''), config.get('password_file', ''))
+
+
+def state_path(job_id):
+    return STATE_ROOT / (job_id + '.json')
+
+
+def write_state(job_id, state, reason='', folder=''):
+    STATE_ROOT.mkdir(parents=True, exist_ok=True)
+    record = {'job': job_id, 'state': state, 'at': int(time.time())}
+    if reason:
+        record['reason'] = reason
+    if folder:
+        record['folder'] = folder
+    temporary = state_path(job_id).with_suffix('.next')
+    temporary.write_text(json.dumps(record, sort_keys=True))
+    temporary.replace(state_path(job_id))
+
+
+def read_state(job_id):
+    try:
+        return json.loads(state_path(job_id).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def envelope_id(job_id):
+    import hashlib
+    return hashlib.sha256(('field-evidence/v1\0x750\0' + job_id).encode()).hexdigest()
+
+
+def export(job_id, backend=None, config_path=CONFIG_PATH):
+    """Copy a sealed job's receipt + artifacts to the NAS. Manifest goes last."""
+    backend = backend or backend_from_config(config_path)
+    job_dir = JOB_ROOT / job_id
+    if not (job_dir / 'metadata.json').is_file():
+        job_dir = SAVED_ROOT / job_id
+    metadata = json.loads((job_dir / 'metadata.json').read_text())
+    folder = folder_for(metadata)
+    try:
+        receipt_dir = OUTBOX_ROOT / envelope_id(job_id)
+        receipt = (receipt_dir / 'receipt.json').read_bytes()
+        backend.put(folder + '/receipt.json', receipt)
+        record = json.loads(receipt)
+        files = []
+        for item in record.get('artifacts', []):
+            if item.get('availability') != 'attached':
+                continue
+            source = receipt_dir / 'artifacts' / item['name']
+            if not source.is_file():
+                source = ARTIFACT_ROOT / job_id / item['name']
+            if not source.is_file():
+                continue
+            data = source.read_bytes()
+            backend.put(folder + '/artifacts/' + item['name'], data)
+            files.append({'name': item['name'], 'size': len(data), 'sha256': item['sha256']})
+        manifest = {
+            'schema': 'ddk-nas-export/v1',
+            'job': job_id,
+            'envelope_id': record.get('envelope_id'),
+            'action_id': metadata.get('action_id'),
+            'label': metadata.get('label'),
+            'options': metadata.get('options') or {},
+            'created_at': metadata.get('created_at'),
+            'exported_at': int(time.time()),
+            'files': files,
+        }
+        backend.put(folder + '/manifest.json',
+                    json.dumps(manifest, sort_keys=True, indent=1).encode())
+        write_state(job_id, 'exported', folder=folder)
+        return {'state': 'exported', 'folder': folder, 'files': len(files)}
+    except Exception as error:  # noqa: BLE001 - reason is recorded for the screen
+        write_state(job_id, 'failed', reason=str(error)[:200], folder=folder)
+        return {'state': 'failed', 'reason': str(error)[:200], 'folder': folder}
+
+
+def pending_jobs():
+    """Sealed receipts that have not been exported yet."""
+    if not OUTBOX_ROOT.is_dir():
+        return []
+    jobs = []
+    for entry in sorted(OUTBOX_ROOT.iterdir()):
+        if not (entry / 'receipt.json').is_file():
+            continue
+        try:
+            record = json.loads((entry / 'receipt.json').read_text())
+            job_id = record['job']['id']
+        except (OSError, ValueError, KeyError):
+            continue
+        state = read_state(job_id)
+        if state and state.get('state') == 'exported':
+            continue
+        jobs.append(job_id)
+    return jobs
+
+
+def export_pending(backend=None, config_path=CONFIG_PATH):
+    backend = backend or backend_from_config(config_path)
+    results = {}
+    for job_id in pending_jobs():
+        results[job_id] = export(job_id, backend)
+    return results
+
+
+def selftest():
+    root = pathlib.Path(tempfile.mkdtemp(prefix='ddk-nas-selftest-'))
+    backend = Local(root)
+    job_id = 'job-1798483820-16615'
+    job = root / job_id
+    job.mkdir()
+    (job / 'metadata.json').write_text(json.dumps({
+        'id': job_id, 'action_id': 'wireless.target_capture', 'label': 'Target capture',
+        'created_at': 1798483820,
+        'options': {'bssid': '38:94:ED:EB:59:82', 'ssid': 'LFT1; rm -rf /'},
+    }))
+    globals()['JOB_ROOT'] = root
+    globals()['SAVED_ROOT'] = root
+    globals()['OUTBOX_ROOT'] = root / 'outbox'
+    globals()['STATE_ROOT'] = root / 'state'
+    globals()['ARTIFACT_ROOT'] = root / 'artifacts'
+    receipt_dir = OUTBOX_ROOT / envelope_id(job_id)
+    (receipt_dir / 'artifacts').mkdir(parents=True)
+    (receipt_dir / 'artifacts' / 'capture.pcap').write_bytes(b'pcap-bytes')
+    (receipt_dir / 'receipt.json').write_text(json.dumps({
+        'schema': 'field-evidence/v1', 'envelope_id': envelope_id(job_id),
+        'job': {'id': job_id, 'state': 'complete', 'partial': False},
+        'artifacts': [{'name': 'capture.pcap', 'kind': 'pcap', 'availability': 'attached',
+                       'size': 10, 'sha256': 'x'}],
+    }))
+    result = export(job_id, backend)
+    assert result['state'] == 'exported', result
+    assert result['folder'] == '38-94-ed-eb-59-82/wireless.target_capture-2026-12-28-1850', result['folder']
+    listing = backend.list('')
+    assert 'manifest.json' in [n.split('/')[-1] for n in listing], listing
+    assert backend.get(result['folder'] + '/artifacts/capture.pcap') == b'pcap-bytes'
+    assert export(job_id, backend)['state'] == 'exported'  # idempotent re-put
+    assert pending_jobs() == []
+    print('DDK_NAS_EXPORT_OK', json.dumps(result, sort_keys=True))
+
+
+def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == 'selftest':
+        selftest()
+        return
+    if len(sys.argv) >= 3 and sys.argv[1] == 'export':
+        print(json.dumps(export(sys.argv[2]), sort_keys=True))
+        return
+    if len(sys.argv) >= 2 and sys.argv[1] == 'pending':
+        print(json.dumps(export_pending(), sort_keys=True))
+        return
+    if len(sys.argv) >= 2 and sys.argv[1] == 'list':
+        backend = backend_from_config()
+        prefix = sys.argv[2] if len(sys.argv) > 2 else ''
+        print(json.dumps(backend.list(prefix), sort_keys=True))
+        return
+    if len(sys.argv) >= 4 and sys.argv[1] == 'get':
+        backend = backend_from_config()
+        pathlib.Path(sys.argv[3]).write_bytes(backend.get(sys.argv[2]))
+        return
+    print(__doc__.strip())
+
+
+if __name__ == '__main__':
+    main()
