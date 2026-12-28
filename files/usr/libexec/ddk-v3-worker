@@ -26,6 +26,8 @@ local function write(path, value)
 end
 local function status(value)
 	write(dir .. "/status.next", value .. "\n"); assert(fs.rename(dir .. "/status.next", dir .. "/status"))
+	if value == "running" and not fs.lstat(dir .. "/started_at") then pcall(write, dir .. "/started_at", tostring(os.time()) .. "\n") end
+	if value ~= "queued" and value ~= "running" and value ~= "stopping" and not fs.lstat(dir .. "/finished_at") then pcall(write, dir .. "/finished_at", tostring(os.time()) .. "\n") end
 end
 local metadata = json.parse(read(dir .. "/metadata.json") or "")
 if not metadata or not registry.actions[metadata.action_id] then os.exit(65) end

@@ -2450,6 +2450,8 @@ local function job_state(job_id)
 		id = job_id,
 		saved = saved,
 		status = status,
+		started_at = tonumber(trim(fs.readfile(base .. "/started_at"))) or nil,
+		finished_at = tonumber(trim(fs.readfile(base .. "/finished_at"))) or nil,
 		pid = tonumber(trim(fs.readfile(base .. "/pid"))),
 		metadata = metadata,
 		artifact = artifact,
@@ -3195,7 +3197,10 @@ local function save_job(job_id)
 	state.metadata.artifacts = definitions
 	state.metadata.saved_at = os.time()
 	if state.metadata.native_runtime and state.metadata.native_runtime.sensitive then state.stdout="Sensitive token/key output is excluded from saved cases.\n";state.stderr="" end
-	for name, value in pairs({ ["metadata.json"] = json.stringify(state.metadata), status = state.status .. "\n", stdout = state.stdout, stderr = state.stderr }) do
+	local saved_files = { ["metadata.json"] = json.stringify(state.metadata), status = state.status .. "\n", stdout = state.stdout, stderr = state.stderr }
+	if state.started_at then saved_files.started_at = tostring(state.started_at) .. "\n" end
+	if state.finished_at then saved_files.finished_at = tostring(state.finished_at) .. "\n" end
+	for name, value in pairs(saved_files) do
 		if not write_file(stage .. "/" .. name, value) then return abort("Unable to save job metadata") end
 		fs.chmod(stage .. "/" .. name, "0600")
 	end
