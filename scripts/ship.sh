@@ -11,7 +11,7 @@ TARGET=root@10.0.0.152
 BRANCH=merge-4.2.1
 RD=$HOME/projects/RouterDash
 X=$HOME/projects/x750v1
-FILES="files/usr/libexec/ddk-console files/usr/libexec/ddk-handshake-capture files/usr/libexec/ddk-target-capture files/usr/libexec/ddk-cycle-scan files/usr/libexec/ddk-hop-capture files/usr/libexec/ddk-pmkid-capture files/usr/libexec/ddk-continuous-collect files/usr/libexec/ddk-input-sealer files/usr/libexec/ddk-wireless-restore files/usr/libexec/ddk-lan-clients files/usr/libexec/ddk-live-reader files/usr/libexec/ddk-ie-parse files/usr/libexec/ddk_wireless.py files/usr/libexec/ddk-v3-worker files/www/luci-static/resources/ddk/routerdash.html"
+FILES="files/usr/libexec/ddk-console files/usr/libexec/ddk-handshake-capture files/usr/libexec/ddk-target-capture files/usr/libexec/ddk-cycle-scan files/usr/libexec/ddk-hop-capture files/usr/libexec/ddk-pmkid-capture files/usr/libexec/ddk-continuous-collect files/usr/libexec/ddk-input-sealer files/usr/libexec/ddk-raw-segments files/usr/libexec/ddk-wireless-restore files/usr/libexec/ddk-lan-clients files/usr/libexec/ddk-live-reader files/usr/libexec/ddk-ie-parse files/usr/libexec/ddk_wireless.py files/usr/libexec/ddk-v3-worker files/www/luci-static/resources/ddk/routerdash.html"
 
 verify() {
   cd "$X"
