@@ -875,7 +875,7 @@ define("forensics.debug_server","Attach a GDB debugger","DISRUPTIVE",{"/usr/bin/
 end)
 
 -- Transfers and recovery should finish naturally unless the operator sets a deadline.
-for _,id in ipairs({"storage.ddrescue","android.operator","serial.console","automation.mqtt_subscribe","camera.video","can.capture","wireless.monitor","wireless.target_capture","wireless.cycle_scan","wireless.crack705","monitoring.bandwidth","capture.ring","serial.transfer","monitoring.resources","forensics.trace","cases.export","gps.session","forensics.debug_server","storage.clone"}) do
+for _,id in ipairs({"storage.ddrescue","android.operator","serial.console","automation.mqtt_subscribe","camera.video","can.capture","wireless.monitor","wireless.target_capture","wireless.cycle_scan","wireless.crack","wireless.crack705","monitoring.bandwidth","capture.ring","serial.transfer","monitoring.resources","forensics.trace","cases.export","gps.session","forensics.debug_server","storage.clone"}) do
 	for _,f in ipairs(M.actions[id].fields) do if f.name=="duration" then f.default=0 end end
 end
 
