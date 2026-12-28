@@ -175,7 +175,7 @@ run_uqmi_query() {
 	query_deadline=$(( $(date +%s) + 7 ))
 	query_timed_out=0
 	while kill -0 "$child_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$query_deadline" ]; then
+		if [ "$(date +%s)" -ge "$query_deadline" ]; then
 			query_timed_out=1
 			kill -TERM "$child_pid" 2>/dev/null || true
 			sleep 1
@@ -330,7 +330,7 @@ elif [ "$task" = "operator_nmap" ]; then
 	deadline_epoch=$(( $(date +%s) + wall_timeout ))
 	timed_out=0
 	while kill -0 "$child_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$deadline_epoch" ]; then
+		if [ "$(date +%s)" -ge "$deadline_epoch" ]; then
 			timed_out=1
 			kill -TERM "$child_pid" 2>/dev/null || true
 			sleep 2
@@ -421,7 +421,7 @@ elif [ "$task" = "nmap_lan_discovery" ]; then
 	deadline_epoch=$(( $(date +%s) + 75 ))
 	timed_out=0
 	while kill -0 "$child_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$deadline_epoch" ]; then
+		if [ "$(date +%s)" -ge "$deadline_epoch" ]; then
 			timed_out=1
 			kill -TERM "$child_pid" 2>/dev/null || true
 			sleep 2
@@ -514,7 +514,7 @@ elif [ "$task" = "operator_tcpdump" ]; then
 	deadline_epoch=$(( $(date +%s) + wall_timeout ))
 	window_ended=0
 	while kill -0 "$child_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$deadline_epoch" ]; then
+		if [ "$(date +%s)" -ge "$deadline_epoch" ]; then
 			window_ended=1
 			kill -TERM "$child_pid" 2>/dev/null || true
 			sleep 1
@@ -631,7 +631,7 @@ elif [ "$task" = "operator_iperf3" ]; then
 	deadline_epoch=$(( $(date +%s) + wall_timeout ))
 	window_ended=0
 	while kill -0 "$child_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$deadline_epoch" ]; then
+		if [ "$(date +%s)" -ge "$deadline_epoch" ]; then
 			window_ended=1
 			kill -TERM "$child_pid" 2>/dev/null || true
 			sleep 1
@@ -749,7 +749,7 @@ elif [ "$task" = "operator_rtl433" ]; then
 	deadline_epoch=$(( $(date +%s) + wall_timeout ))
 	timed_out=0
 	while kill -0 "$child_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$deadline_epoch" ]; then
+		if [ "$(date +%s)" -ge "$deadline_epoch" ]; then
 			timed_out=1
 			kill -TERM "$child_pid" 2>/dev/null || true
 			sleep 1
@@ -979,7 +979,7 @@ elif [ "$task" = "operator_serial" ]; then
 	deadline_epoch=$(( $(date +%s) + wall_timeout ))
 	timed_out=0
 	while kill -0 "$child_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$deadline_epoch" ]; then
+		if [ "$(date +%s)" -ge "$deadline_epoch" ]; then
 			timed_out=1
 			kill -TERM "$child_pid" 2>/dev/null || true
 			sleep 1
@@ -1097,7 +1097,7 @@ elif [ "$task" = "operator_gps" ]; then
 	deadline_epoch=$(( $(date +%s) + duration ))
 	window_ended=0
 	while kill -0 "$child_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$deadline_epoch" ]; then window_ended=1; kill -TERM "$child_pid" 2>/dev/null || true; sleep 1; kill -KILL "$child_pid" 2>/dev/null || true; break; fi
+		if [ "$(date +%s)" -ge "$deadline_epoch" ]; then window_ended=1; kill -TERM "$child_pid" 2>/dev/null || true; sleep 1; kill -KILL "$child_pid" 2>/dev/null || true; break; fi
 		sleep 1
 	done
 	read_result=0
@@ -1340,7 +1340,7 @@ elif [ "$task" = "operator_adb" ]; then
 	child_pid=$!
 	discovery_deadline=$(( $(date +%s) + 15 ))
 	while kill -0 "$child_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$discovery_deadline" ]; then kill -TERM "$child_pid" 2>/dev/null || true; sleep 1; kill -KILL "$child_pid" 2>/dev/null || true; break; fi
+		if [ "$(date +%s)" -ge "$discovery_deadline" ]; then kill -TERM "$child_pid" 2>/dev/null || true; sleep 1; kill -KILL "$child_pid" 2>/dev/null || true; break; fi
 		sleep 1
 	done
 	discovery_result=0
@@ -1378,7 +1378,7 @@ elif [ "$task" = "operator_adb" ]; then
 	deadline_epoch=$(( $(date +%s) + wall_timeout ))
 	timed_out=0
 	while kill -0 "$child_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$deadline_epoch" ]; then timed_out=1; kill -TERM "$child_pid" 2>/dev/null || true; sleep 2; kill -KILL "$child_pid" 2>/dev/null || true; break; fi
+		if [ "$(date +%s)" -ge "$deadline_epoch" ]; then timed_out=1; kill -TERM "$child_pid" 2>/dev/null || true; sleep 2; kill -KILL "$child_pid" 2>/dev/null || true; break; fi
 		sleep 1
 	done
 	child_result=0
@@ -1448,7 +1448,7 @@ elif [ "$task" = "tcpdump_lan_metadata" ]; then
 	deadline_epoch=$(( $(date +%s) + 20 ))
 	window_ended=0
 	while kill -0 "$child_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$deadline_epoch" ]; then
+		if [ "$(date +%s)" -ge "$deadline_epoch" ]; then
 			window_ended=1
 			kill -TERM "$child_pid" 2>/dev/null || true
 			sleep 1
@@ -1541,7 +1541,7 @@ elif [ "$task" = "rtl433_snapshot" ]; then
 	deadline_epoch=$(( $(date +%s) + 25 ))
 	wall_timed_out=0
 	while kill -0 "$child_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$deadline_epoch" ]; then
+		if [ "$(date +%s)" -ge "$deadline_epoch" ]; then
 			wall_timed_out=1
 			kill -TERM "$child_pid" 2>/dev/null || true
 			sleep 1
@@ -1933,7 +1933,7 @@ elif [ "$task" = "camera_snapshot" ]; then
 	deadline_epoch=$(( $(date +%s) + 20 ))
 	camera_timed_out=0
 	while kill -0 "$child_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$deadline_epoch" ]; then
+		if [ "$(date +%s)" -ge "$deadline_epoch" ]; then
 			camera_timed_out=1
 			kill -TERM "$child_pid" 2>/dev/null || true
 			sleep 1

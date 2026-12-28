@@ -268,13 +268,13 @@ run_native() {
 	native_out="$1"; native_err="$2"; shift 2
 	"$@" > "$native_out" 2> "$native_err" &
 	native_pid=$!
-	started_epoch="$(( $(date +%s) * 1000 ))"
+	started_epoch="$(date +%s)"
 	deadline_epoch=$((started_epoch + wall_timeout))
 	timed_out=0
 	limit_exceeded=0
 	reserve_exhausted=0
 	while kill -0 "$native_pid" 2>/dev/null; do
-		now_epoch="$(( $(date +%s) * 1000 ))"
+		now_epoch="$(date +%s)"
 		if [ "$now_epoch" -ge "$deadline_epoch" ]; then timed_out=1; stop_pid "$native_pid"; break; fi
 		if [ -d "$artifact_root" ]; then
 			artifact_kb="$(du -sk "$artifact_root" 2>/dev/null | awk 'NR == 1 {print $1}')"

@@ -244,7 +244,7 @@ run_native() {
 	native_pid=$!
 	deadline=$(( $(date +%s) + wall_timeout )); timed_out=0
 	while kill -0 "$native_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$deadline" ]; then timed_out=1; stop_pid "$native_pid"; break; fi
+		if [ "$(date +%s)" -ge "$deadline" ]; then timed_out=1; stop_pid "$native_pid"; break; fi
 		out_size="$(stat -c '%s' "$native_out" 2>/dev/null || printf 0)"; err_size="$(stat -c '%s' "$native_err" 2>/dev/null || printf 0)"
 		if [ "$out_size" -gt 8388608 ] || [ "$err_size" -gt 8388608 ]; then stop_pid "$native_pid"; native_pid=""; task_fail 'Phase 4 native output exceeded the 8 MiB worker ceiling.'; fi
 		sleep 1
@@ -262,7 +262,7 @@ run_native_stdin() {
 	native_pid=$!
 	deadline=$(( $(date +%s) + wall_timeout )); timed_out=0
 	while kill -0 "$native_pid" 2>/dev/null; do
-		if [ "$(( $(date +%s) * 1000 ))" -ge "$deadline" ]; then timed_out=1; stop_pid "$native_pid"; break; fi
+		if [ "$(date +%s)" -ge "$deadline" ]; then timed_out=1; stop_pid "$native_pid"; break; fi
 		out_size="$(stat -c '%s' "$native_out" 2>/dev/null || printf 0)"; err_size="$(stat -c '%s' "$native_err" 2>/dev/null || printf 0)"
 		if [ "$out_size" -gt 8388608 ] || [ "$err_size" -gt 8388608 ]; then stop_pid "$native_pid"; native_pid=""; task_fail 'Phase 4 native output exceeded the 8 MiB worker ceiling.'; fi
 		sleep 1
@@ -486,7 +486,7 @@ case "$task" in
 		input_plugin="input_uvc.so -d $(json_option device) -r ${width}x${height} -f $fps -q $quality"
 		output_plugin="output_http.so -p $port -l $bind_address -c $username:$password -n"
 		LD_LIBRARY_PATH=/usr/lib/mjpg-streamer /usr/bin/mjpg_streamer -i "$input_plugin" -o "$output_plugin" > "$native_out" 2> "$native_err" & native_pid=$!; password=""; input_plugin=""; output_plugin=""
-		deadline=$(( $(date +%s) + wall_timeout )); while kill -0 "$native_pid" 2>/dev/null && [ "$(( $(date +%s) * 1000 ))" -lt "$deadline" ]; do sleep 1; done
+		deadline=$(( $(date +%s) + wall_timeout )); while kill -0 "$native_pid" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do sleep 1; done
 		if kill -0 "$native_pid" 2>/dev/null; then stop_pid "$native_pid"; native_result=0; else native_result=0; wait "$native_pid" 2>/dev/null || native_result=$?; fi; native_pid=""
 		;;
 	phase4_ntrip)

@@ -267,7 +267,7 @@ fi
 
 if [ "$native_output" = "$native_error" ]; then "$@" > "$native_output" 2>&1 & else "$@" > "$native_output" 2> "$native_error" & fi
 native_pid=$!
-started_epoch="$(( $(date +%s) * 1000 ))"
+started_epoch="$(date +%s)"
 native_timeout="$wall_timeout"
 if [ "$action_id" = 'apple.mobile_capture' ] && [ "$operation" = 'syslog' ]; then
 	native_timeout="$(jsonfilter -i "$job_dir/metadata.json" -e '@.options.duration' 2>/dev/null || true)"
@@ -281,7 +281,7 @@ reserve_exhausted=0
 last_space_check=0
 
 while kill -0 "$native_pid" 2>/dev/null; do
-	now_epoch="$(( $(date +%s) * 1000 ))"
+	now_epoch="$(date +%s)"
 	if [ "$now_epoch" -ge "$deadline_epoch" ]; then timed_out=1; stop_pid "$native_pid"; break; fi
 	if [ -n "$monitored_file" ] && [ -f "$monitored_file" ]; then
 		monitored_size="$(stat -c '%s' "$monitored_file" 2>/dev/null || printf 0)"
