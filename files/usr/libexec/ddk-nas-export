@@ -298,6 +298,14 @@ def main():
         prefix = sys.argv[2] if len(sys.argv) > 2 else ''
         print(json.dumps(backend.list(prefix), sort_keys=True))
         return
+    if len(sys.argv) >= 3 and sys.argv[1] == 'get-b64':
+        import base64
+        backend = backend_from_config()
+        sys.stdout.write(base64.b64encode(backend.get(sys.argv[2])).decode())
+        return
+    if len(sys.argv) >= 3 and sys.argv[1] == 'state':
+        print(json.dumps(read_state(sys.argv[2]) or {'job': sys.argv[2], 'state': 'pending'}, sort_keys=True))
+        return
     if len(sys.argv) >= 4 and sys.argv[1] == 'get':
         backend = backend_from_config()
         pathlib.Path(sys.argv[3]).write_bytes(backend.get(sys.argv[2]))

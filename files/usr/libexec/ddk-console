@@ -3886,6 +3886,30 @@ elseif verb == "oui" and #arg >= 2 and #arg <= 33 then
 		macs[#macs + 1] = m
 	end
 	respond(true, oui_lookup(macs))
+elseif verb == "nas" and arg[2] == "list" and (#arg == 2 or #arg == 3) then
+	local prefix = arg[3] or ""
+	if not prefix:match("^[%w%._/-]*$") then respond(false, nil, "Invalid NAS prefix", "INVALID_REQUEST") end
+	local handle = io.popen("/usr/libexec/ddk-nas-export list '" .. prefix .. "' 2>/dev/null")
+	local output = handle and handle:read("*a") or ""
+	if handle then handle:close() end
+	local decoded = output ~= "" and json.decode(output) or nil
+	if type(decoded) ~= "table" then respond(false, nil, "NAS unreachable", "NAS_UNREACHABLE") end
+	respond(true, { entries = decoded })
+elseif verb == "nas" and arg[2] == "get" and #arg == 3 then
+	local relpath = arg[3]
+	if not relpath:match("^[%w%._/-]+$") or relpath:find("%.%.") then respond(false, nil, "Invalid NAS path", "INVALID_REQUEST") end
+	local handle = io.popen("/usr/libexec/ddk-nas-export get-b64 '" .. relpath .. "' 2>/dev/null")
+	local output = handle and handle:read("*a") or ""
+	if handle then handle:close() end
+	if output == "" then respond(false, nil, "NAS file unavailable", "NAS_UNAVAILABLE") end
+	respond(true, { path = relpath, content_b64 = output })
+elseif verb == "nas" and arg[2] == "state" and #arg == 3 then
+	if not arg[3]:match("^job%-[%d]+%-[%d]+$") then respond(false, nil, "Invalid job ID", "INVALID_REQUEST") end
+	local handle = io.popen("/usr/libexec/ddk-nas-export state '" .. arg[3] .. "' 2>/dev/null")
+	local output = handle and handle:read("*a") or ""
+	if handle then handle:close() end
+	local decoded = output ~= "" and json.decode(output) or nil
+	respond(true, decoded or { job = arg[3], state = "pending" })
 elseif verb == "report" and arg[2] == "view" and #arg == 3 then
 	if not valid_report_id(arg[3]) then respond(false, nil, "Invalid report ID", "INVALID_REPORT_ID") end
 	local content, truncated = read_limited(REPORT_ROOT .. "/" .. arg[3] .. ".txt", MAX_CAPTURE)
