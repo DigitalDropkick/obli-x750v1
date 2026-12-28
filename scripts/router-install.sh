@@ -24,7 +24,7 @@ allowed_target() {
 		/usr/lib/lua/luci/view/ddk/*) return 0 ;;
 		/www/luci-static/resources/ddk/*) return 0 ;;
 		/www/ddk/gl_home.html) return 0 ;;
-		/usr/libexec/ddk-console|/usr/libexec/ddk-job-worker|/usr/libexec/ddk-apple-worker|/usr/libexec/ddk-phase3-worker|/usr/libexec/ddk-phase4-worker|/usr/libexec/ddk-v3-worker|/usr/libexec/ddk-compare-range|/usr/libexec/ddk-modbus-client|/usr/libexec/ddk-usbip-client|/usr/libexec/ddk-device-session|/usr/libexec/ddk-input-sealer|/usr/libexec/ddk-network-tools|/usr/libexec/ddk-snmp/*|/usr/libexec/ddk-wireless-crack|/usr/libexec/ddk-gpu-crack|/usr/libexec/ddk-wireless-decrypt|/usr/libexec/ddk-handshake-capture|/usr/libexec/ddk-target-capture|/usr/libexec/ddk-continuous-collect) return 0 ;;
+		/usr/libexec/ddk-console|/usr/libexec/ddk-job-worker|/usr/libexec/ddk-apple-worker|/usr/libexec/ddk-phase3-worker|/usr/libexec/ddk-phase4-worker|/usr/libexec/ddk-v3-worker|/usr/libexec/ddk-compare-range|/usr/libexec/ddk-modbus-client|/usr/libexec/ddk-usbip-client|/usr/libexec/ddk-device-session|/usr/libexec/ddk-input-sealer|/usr/libexec/ddk-network-tools|/usr/libexec/ddk-snmp/*|/usr/libexec/ddk-wireless-crack|/usr/libexec/ddk-gpu-crack|/usr/libexec/ddk-705-crack|/usr/libexec/ddk-wireless-decrypt|/usr/libexec/ddk-handshake-capture|/usr/libexec/ddk-target-capture|/usr/libexec/ddk-continuous-collect) return 0 ;;
 		/usr/share/ddk-field-console/*) return 0 ;;
 		*) return 1 ;;
 	esac
@@ -157,7 +157,7 @@ find "$source_root" -type f | sort | while IFS= read -r source_file; do
 	mkdir -p "$target_dir"
 	cp "$source_file" "$temporary"
 	case "$target" in
-		/usr/libexec/ddk-console|/usr/libexec/ddk-job-worker|/usr/libexec/ddk-apple-worker|/usr/libexec/ddk-phase3-worker|/usr/libexec/ddk-phase4-worker|/usr/libexec/ddk-v3-worker|/usr/libexec/ddk-compare-range|/usr/libexec/ddk-modbus-client|/usr/libexec/ddk-usbip-client|/usr/libexec/ddk-device-session|/usr/libexec/ddk-input-sealer|/usr/libexec/ddk-wireless-crack|/usr/libexec/ddk-gpu-crack|/usr/libexec/ddk-wireless-decrypt|/usr/libexec/ddk-handshake-capture|/usr/libexec/ddk-target-capture|/usr/libexec/ddk-continuous-collect) chmod 755 "$temporary" ;;
+		/usr/libexec/ddk-console|/usr/libexec/ddk-job-worker|/usr/libexec/ddk-apple-worker|/usr/libexec/ddk-phase3-worker|/usr/libexec/ddk-phase4-worker|/usr/libexec/ddk-v3-worker|/usr/libexec/ddk-compare-range|/usr/libexec/ddk-modbus-client|/usr/libexec/ddk-usbip-client|/usr/libexec/ddk-device-session|/usr/libexec/ddk-input-sealer|/usr/libexec/ddk-wireless-crack|/usr/libexec/ddk-gpu-crack|/usr/libexec/ddk-705-crack|/usr/libexec/ddk-wireless-decrypt|/usr/libexec/ddk-handshake-capture|/usr/libexec/ddk-target-capture|/usr/libexec/ddk-continuous-collect) chmod 755 "$temporary" ;;
 		*) chmod 644 "$temporary" ;;
 	esac
 	mv "$temporary" "$target"
