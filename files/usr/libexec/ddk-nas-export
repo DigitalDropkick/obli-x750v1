@@ -87,11 +87,11 @@ class Smb:
 
     def _run(self, commands, check=True):
         result = subprocess.run(
-            ['smbclient', self.share, *self._auth(), '-c', '; '.join(commands)],
+            ['smbclient', self.share, '-s', '/dev/null', *self._auth(), '-c', '; '.join(commands)],
             capture_output=True, text=True, timeout=120,
         )
         if check and result.returncode != 0:
-            raise RuntimeError((result.stderr or result.stdout).strip()[:200])
+            raise RuntimeError(' '.join(x.strip() for x in (result.stdout, result.stderr) if x.strip())[:200])
         return result
 
     def _mkdirs(self, relpath):
