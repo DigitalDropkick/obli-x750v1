@@ -5,6 +5,7 @@ Storage seam: list(prefix), put(relpath, bytes), get(relpath).
 Two backends: Local (a directory, used by tests) and Smb (shells smbclient).
 The router is the only SMB talker; the 705 reads listings and bytes over HTTP.
 """
+import hashlib
 import json
 import os
 import pathlib
@@ -64,6 +65,13 @@ def remember_folder(action, folder):
     pointer = resume_pointer(action)
     pointer.parent.mkdir(parents=True, exist_ok=True)
     pointer.write_text(json.dumps({'folder': folder, 'updated_at': int(time.time())}))
+
+
+TEXT_LIMIT = 1024 * 1024
+
+
+def sha256_hex(data):
+    return hashlib.sha256(data).hexdigest()
 
 
 def folder_for(metadata):
@@ -268,6 +276,7 @@ def export(job_id, backend=None, config_path=None):
             # the saved job metadata still lists every artifact.
             items = metadata.get('artifacts', [])
         files = []
+        bulk = []
         for item in items:
             if item.get('availability', 'attached') != 'attached':
                 continue
@@ -276,12 +285,37 @@ def export(job_id, backend=None, config_path=None):
                 source = ARTIFACT_ROOT / job_id / item['name']
             if not source.is_file():
                 continue
+            size = source.stat().st_size
+            if size > TEXT_LIMIT:
+                # Bulk stays off the router: the 705 pulls it over ssh and
+                # uploads to the NAS itself. Recorded so it can be fetched.
+                bulk.append({'name': item['name'], 'size': size})
+                continue
             data = source.read_bytes()
             backend.put(folder + '/artifacts/' + item['name'], data)
-            files.append({'name': item['name'], 'size': len(data), 'sha256': item.get('sha256', '')})
+            files.append({'name': item['name'], 'size': len(data), 'sha256': sha256_hex(data)})
+        try:
+            previous = json.loads(backend.get(folder + '/manifest.json'))
+            if not isinstance(previous, dict):
+                previous = {}
+        except Exception:  # noqa: BLE001 - first export of this folder
+            previous = {}
+        merged_files = {entry['name']: entry for entry in previous.get('files', [])
+                        if isinstance(entry, dict) and entry.get('name')}
+        merged_files.update({entry['name']: entry for entry in files})
+        merged_bulk = {entry['name']: entry for entry in previous.get('bulk', [])
+                       if isinstance(entry, dict) and entry.get('name')}
+        merged_bulk.update({entry['name']: entry for entry in bulk})
+        for name in merged_files:
+            merged_bulk.pop(name, None)
+        jobs = [job for job in previous.get('jobs', []) if isinstance(job, str)]
+        if job_id not in jobs:
+            jobs.append(job_id)
         manifest = {
             'schema': 'ddk-nas-export/v1',
             'job': job_id,
+            'jobs': jobs,
+            'runs': len(jobs),
             'envelope_id': record.get('envelope_id') or envelope_id(job_id),
             'action_id': metadata.get('action_id'),
             'label': metadata.get('label'),
@@ -289,7 +323,8 @@ def export(job_id, backend=None, config_path=None):
             'created_at': metadata.get('created_at'),
             'exported_at': int(time.time()),
             'resumed': resumed,
-            'files': files,
+            'files': [merged_files[name] for name in sorted(merged_files)],
+            'bulk': [merged_bulk[name] for name in sorted(merged_bulk)],
         }
         backend.put(folder + '/manifest.json',
                     json.dumps(manifest, sort_keys=True, indent=1).encode())

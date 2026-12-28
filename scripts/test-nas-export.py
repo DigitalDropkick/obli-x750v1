@@ -178,6 +178,51 @@ def test_stale_resume_pointer_starts_a_new_folder():
         assert two["folder"] != one["folder"], (one, two)
 
 
+def test_manifest_merges_across_resume_runs_with_real_sha256():
+    import hashlib
+    module = load()
+    with tempfile.TemporaryDirectory() as root:
+        share = _export_env(module, root)
+        first = _hop_job(module, root, "job-1798483820-16615", 1798483820)
+        one = module.export(first)
+        second = _hop_job(module, root, "job-1798490000-22222", 1798490000)
+        (pathlib.Path(root) / "artifacts" / second / "hop2.txt").write_text("second\n")
+        meta = json.loads((pathlib.Path(root) / "jobs" / second / "metadata.json").read_text())
+        meta["artifacts"].append({"name": "hop2.txt", "sha256": "x"})
+        (pathlib.Path(root) / "jobs" / second / "metadata.json").write_text(json.dumps(meta))
+        two = module.export(second)
+        assert one["folder"] == two["folder"], (one, two)
+        manifest = json.loads((share / two["folder"] / "manifest.json").read_text())
+        names = [entry["name"] for entry in manifest["files"]]
+        assert names == ["hop.txt", "hop2.txt"], names
+        assert manifest["jobs"] == [first, second], manifest["jobs"]
+        assert manifest["runs"] == 2, manifest["runs"]
+        digest = hashlib.sha256(b"hop\n").hexdigest()
+        assert manifest["files"][0]["sha256"] == digest, manifest["files"][0]
+        assert manifest["files"][1]["sha256"] == hashlib.sha256(b"second\n").hexdigest()
+
+
+def test_bulk_artifact_over_1_mib_is_deferred_to_the_705():
+    module = load()
+    with tempfile.TemporaryDirectory() as root:
+        share = _export_env(module, root)
+        job = _hop_job(module, root, "job-1798483820-16615", 1798483820)
+        big = pathlib.Path(root) / "artifacts" / job / "capture.pcap"
+        big.write_bytes(b"\0" * (module.TEXT_LIMIT + 1))
+        meta = json.loads((pathlib.Path(root) / "jobs" / job / "metadata.json").read_text())
+        meta["artifacts"].append({"name": "capture.pcap", "sha256": "x"})
+        (pathlib.Path(root) / "jobs" / job / "metadata.json").write_text(json.dumps(meta))
+        result = module.export(job)
+        assert result["state"] == "exported", result
+        folder = share / result["folder"]
+        assert not (folder / "artifacts" / "capture.pcap").exists()
+        assert (folder / "artifacts" / "hop.txt").exists()
+        manifest = json.loads((folder / "manifest.json").read_text())
+        assert [entry["name"] for entry in manifest["bulk"]] == ["capture.pcap"], manifest["bulk"]
+        assert manifest["bulk"][0]["size"] == module.TEXT_LIMIT + 1, manifest["bulk"]
+        assert [entry["name"] for entry in manifest["files"]] == ["hop.txt"], manifest["files"]
+
+
 def main():
     tests = [
         test_empty_local_listing_exits_zero_with_empty_array,
@@ -186,6 +231,8 @@ def main():
         test_put_b64_round_trip_through_local_backend,
         test_hop_capture_resumes_the_same_folder_within_the_window,
         test_stale_resume_pointer_starts_a_new_folder,
+        test_manifest_merges_across_resume_runs_with_real_sha256,
+        test_bulk_artifact_over_1_mib_is_deferred_to_the_705,
     ]
     for test in tests:
         test()
