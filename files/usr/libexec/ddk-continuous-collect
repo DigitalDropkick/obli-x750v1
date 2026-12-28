@@ -28,8 +28,10 @@ restore_phy() {
 		ubus call network.wireless up '{"device":"'"$radio"'"}' >/dev/null 2>&1 || true
 	fi
 }
+lr=""
 cleanup() {
 	trap - TERM INT EXIT
+	[ -n "$lr" ] && kill "$lr" 2>/dev/null || true
 	for pid in $pids; do kill "$pid" 2>/dev/null || true; done
 	for pid in $pids; do wait "$pid" 2>/dev/null || true; done
 	for phy in $physes; do restore_phy "$phy"; done
@@ -93,6 +95,9 @@ collect_phy() {
 		done
 	done
 }
+
+python3 /usr/libexec/ddk-live-reader "$dir" "$dir/live.txt" "$dir/live.json" 1 >/dev/null 2>&1 &
+lr=$!
 
 found=0
 for path in /sys/class/ieee80211/phy*; do

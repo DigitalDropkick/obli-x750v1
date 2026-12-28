@@ -395,6 +395,8 @@ class PcapReader:
         self.big = False
         self.nano = False
         self.unsupported = False
+        self.pcapng = False
+        self.interfaces = {}
 
     def _u32(self, buf, off):
         return struct.unpack_from(">I" if self.big else "<I", buf, off)[0]
@@ -413,21 +415,29 @@ class PcapReader:
         pos = 0
         frames = []
         if not self.header:
-            if len(data) < 24:
+            if len(data) < 4:
                 return []
-            magic = data[:4]
-            self.big = magic in (b"\xa1\xb2\xc3\xd4", b"\xa1\xb2\x3c\x4d")
-            self.nano = magic in (b"\xa1\xb2\x3c\x4d", b"\x4d\x3c\xb2\xa1")
-            if magic not in (b"\xa1\xb2\xc3\xd4", b"\xd4\xc3\xb2\xa1",
-                             b"\xa1\xb2\x3c\x4d", b"\x4d\x3c\xb2\xa1"):
-                self.unsupported = True
-                self.offset = size
-                return []
-            self.linktype = self._u32(data, 20)
-            if self.linktype not in (127, 105):
-                self.unsupported = True
-            self.header = True
-            pos = 24
+            if data[:4] == b"\x0a\x0d\x0d\x0a":
+                self.pcapng = True
+                self.header = True
+            else:
+                if len(data) < 24:
+                    return []
+                magic = data[:4]
+                self.big = magic in (b"\xa1\xb2\xc3\xd4", b"\xa1\xb2\x3c\x4d")
+                self.nano = magic in (b"\xa1\xb2\x3c\x4d", b"\x4d\x3c\xb2\xa1")
+                if magic not in (b"\xa1\xb2\xc3\xd4", b"\xd4\xc3\xb2\xa1",
+                                 b"\xa1\xb2\x3c\x4d", b"\x4d\x3c\xb2\xa1"):
+                    self.unsupported = True
+                    self.offset = size
+                    return []
+                self.linktype = self._u32(data, 20)
+                if self.linktype not in (127, 105):
+                    self.unsupported = True
+                self.header = True
+                pos = 24
+        if self.pcapng:
+            return self._read_pcapng(data, pos)
         while pos + 16 <= len(data):
             incl = self._u32(data, pos + 8)
             if incl == 0 or incl > 262144:
@@ -441,5 +451,46 @@ class PcapReader:
             frame = parse_frame(pkt)
             if frame is not None:
                 frames.append(frame)
+        self.offset += pos
+        return frames
+
+    def _read_pcapng(self, data, pos):
+        """Incremental pcapng: SHB sets byte order, IDB the linktype, EPB the packets."""
+        frames = []
+        while pos + 12 <= len(data):
+            if data[pos:pos + 4] == b"\x0a\x0d\x0d\x0a":
+                if pos + 12 > len(data):
+                    break
+                bom = struct.unpack_from("<I", data, pos + 8)[0]
+                if bom == 0x1A2B3C4D:
+                    self.big = False
+                elif bom == 0x4D3C2B1A:
+                    self.big = True
+                else:
+                    break
+            btype = self._u32(data, pos)
+            blen = self._u32(data, pos + 4)
+            if blen < 12 or blen % 4 or pos + blen > len(data):
+                break
+            body = data[pos + 8:pos + blen - 4]
+            if btype == 0x00000001 and len(body) >= 8:
+                linktype = struct.unpack_from(">H" if self.big else "<H", body, 0)[0]
+                self.interfaces[len(self.interfaces)] = linktype
+                if self.linktype is None:
+                    self.linktype = linktype
+                    if linktype not in (127, 105):
+                        self.unsupported = True
+            elif btype == 0x00000006 and len(body) >= 20:
+                iface = struct.unpack_from(">I" if self.big else "<I", body, 0)[0]
+                caplen = struct.unpack_from(">I" if self.big else "<I", body, 12)[0]
+                linktype = self.interfaces.get(iface, self.linktype)
+                pkt = body[20:20 + caplen]
+                if len(pkt) == caplen and linktype in (127, 105):
+                    if linktype == 105:
+                        pkt = b"\x00\x00\x08\x00\x00\x00\x00\x00" + pkt
+                    frame = parse_frame(pkt)
+                    if frame is not None:
+                        frames.append(frame)
+            pos += blen
         self.offset += pos
         return frames

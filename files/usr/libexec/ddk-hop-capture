@@ -53,8 +53,10 @@ radio_up() {
 mon_name() { echo "ddkh$$${1#phy}"; }
 
 tp_vars=""
+lr=""
 cleanup() {
 	trap - TERM INT EXIT
+	[ -n "$lr" ] && kill "$lr" 2>/dev/null
 	for phy in $phys; do
 		eval "tp=\${tp_$phy:-}"
 		[ -n "$tp" ] && kill "$tp" 2>/dev/null
@@ -128,6 +130,8 @@ phys="$ready"
 [ -n "$phys" ] || { echo "No radio could enter monitor mode"; exit 1; }
 sleep 1
 dwell_s="$(printf '%d.%03d' $((dwell_ms / 1000)) $((dwell_ms % 1000)))"
+python3 /usr/libexec/ddk-live-reader "$dir" "$dir/live.txt" "$dir/live.json" 1 >/dev/null 2>&1 &
+lr=$!
 
 start_ts="$(date +%s)"
 round=0
@@ -157,4 +161,6 @@ while :; do
 	prune
 	if [ "$duration" -gt 0 ] && [ $(( $(date +%s) - start_ts )) -ge "$duration" ]; then break; fi
 done
+[ -n "$lr" ] && kill "$lr" 2>/dev/null
+lr=""
 echo "Hop capture finished after $round rounds."

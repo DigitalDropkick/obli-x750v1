@@ -54,10 +54,16 @@ log="$out/pmkid-status.log"
 echo "Active capture on $phy ($mon), band $band, scanlist $scanlist, ${duration}s"
 hcxdumptool -i "$mon" -o "$pcapng" -s "$scanlist" -t 2 --enable_status=1 >"$log" 2>&1 &
 hp=$!
+python3 /usr/libexec/ddk-live-reader "$pcapng" "$out/live.txt" "$out/live.json" 1 >/dev/null 2>&1 &
+lr=$!
 
 finish() {
 	kill "$hp" 2>/dev/null
 	wait "$hp" 2>/dev/null
+	if [ -n "${lr:-}" ]; then
+		kill "$lr" 2>/dev/null
+		wait "$lr" 2>/dev/null
+	fi
 	hcxpcapngtool -o "$hash" "$pcapng" >/dev/null 2>&1 || true
 	[ -f "$hash" ] || : > "$hash"
 	pmkid=0; eapol=0; total=0

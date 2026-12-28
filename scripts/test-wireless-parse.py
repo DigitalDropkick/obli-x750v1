@@ -132,6 +132,21 @@ def write_pcap(path, packets):
             handle.write(pkt)
 
 
+def write_pcapng(path, packets):
+    def block(btype, body):
+        body += b"\x00" * ((4 - len(body) % 4) % 4)
+        total = 12 + len(body)
+        return struct.pack("<II", btype, total) + body + struct.pack("<I", total)
+
+    with open(path, "wb") as handle:
+        handle.write(block(0x0A0D0D0A, struct.pack("<IHHq", 0x1A2B3C4D, 1, 0, -1)))
+        handle.write(block(0x00000001, struct.pack("<HHI", 127, 0, 65535)))
+        for i, pkt in enumerate(packets):
+            ts = 1700000000 + i
+            handle.write(block(0x00000006, struct.pack("<IIIII", 0, ts >> 32, ts & 0xFFFFFFFF,
+                                                        len(pkt), len(pkt)) + pkt))
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="ddk-wparse-")
     pcap = os.path.join(tmp, "t.pcap")
@@ -162,6 +177,19 @@ def main():
     assert frames[5]["dhcp_host"] == "Addams-iPhone", frames[5].get("dhcp_host")
     assert frames[6]["dns_query"] == "example.com", frames[6].get("dns_query")
     assert frames[7]["protected"] is True
+
+    # pcapng: same frames through SHB/IDB/EPB, plus a truncated tail block
+    ng = os.path.join(tmp, "t.pcapng")
+    write_pcapng(ng, pkts)
+    with open(ng, "ab") as handle:
+        handle.write(struct.pack("<II", 0x00000006, 999))
+    nreader = W.PcapReader(ng)
+    nframes = nreader.read()
+    assert nreader.pcapng and not nreader.unsupported, (nreader.pcapng, nreader.unsupported)
+    assert nreader.linktype == 127, nreader.linktype
+    assert len(nframes) == len(pkts), len(nframes)
+    assert nframes[0]["ssid"] == "LFT1" and nframes[3]["eapol"]["msg"] == "M1"
+    assert nreader.read() == []
 
     # pair rules
     base = {"client": "f0:9e:4a:11:22:33", "nonce": b"\x01" * 32}

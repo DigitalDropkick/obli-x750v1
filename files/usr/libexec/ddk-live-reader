@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Aggregate a growing capture PCAP into ~1 Hz text lines for the dashboard.
 
-Usage: ddk-live-reader PCAP LIVE_TXT LIVE_JSON [INTERVAL]
+Usage: ddk-live-reader PCAP|DIR LIVE_TXT LIVE_JSON [INTERVAL]
+
+PCAP may be a directory: the reader follows the newest .pcap/.pcapng file in
+it and switches when a new segment appears (hop and continuous captures open
+one file per round).
 
 Reads the PCAP incrementally, appends compact text lines to LIVE_TXT (one line
 per event class per second, counts instead of repetition) and rewrites
@@ -36,13 +40,27 @@ signal.signal(signal.SIGTERM, _stop)
 signal.signal(signal.SIGINT, _stop)
 
 
+def newest_capture(directory):
+    try:
+        names = [os.path.join(directory, name) for name in os.listdir(directory)
+                 if name.endswith(".pcap") or name.endswith(".pcapng")]
+    except OSError:
+        return None
+    names = [path for path in names if os.path.isfile(path)]
+    if not names:
+        return None
+    return max(names, key=lambda path: (os.path.getmtime(path), path))
+
+
 def main():
     if len(sys.argv) < 4:
-        sys.stderr.write("usage: ddk-live-reader PCAP LIVE_TXT LIVE_JSON [INTERVAL]\n")
+        sys.stderr.write("usage: ddk-live-reader PCAP|DIR LIVE_TXT LIVE_JSON [INTERVAL]\n")
         return 2
     pcap, txt_path, json_path = sys.argv[1], sys.argv[2], sys.argv[3]
     interval = float(sys.argv[4]) if len(sys.argv) > 4 else 1.0
-    reader = W.PcapReader(pcap)
+    follow = os.path.isdir(pcap)
+    active = None if follow else pcap
+    reader = None if follow else W.PcapReader(pcap)
     state = {
         "base": 0, "cursor": 0, "lines": 0, "frames": 0, "bytes": 0,
         "eapol": 0, "eapol_msgs": [], "pmkid": False, "per_mac": {},
@@ -53,16 +71,30 @@ def main():
     sec_of = {}
     last_size = 0
     while not stop:
-        frames = reader.read()
+        frames = []
+        if follow:
+            newest = newest_capture(pcap)
+            if newest and newest != active:
+                if reader is not None:
+                    for _ in range(16):
+                        more = reader.read()
+                        if not more:
+                            break
+                        frames.extend(more)
+                active = newest
+                reader = W.PcapReader(newest)
+                last_size = 0
+        if reader is not None:
+            frames.extend(reader.read())
         try:
-            size = os.path.getsize(pcap)
+            size = os.path.getsize(active) if active else last_size
         except OSError:
             size = last_size
         delta = max(0, size - last_size)
         last_size = size
         state["bytes"] += delta
-        state["unsupported"] = reader.unsupported
-        state["linktype"] = reader.linktype
+        state["unsupported"] = reader.unsupported if reader is not None else False
+        state["linktype"] = reader.linktype if reader is not None else None
         out = []
         probes = []
         beacons = []
