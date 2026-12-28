@@ -466,6 +466,22 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
         self.assertNotIn('options', receipt)
         self.assertNotIn('stdout', receipt)
 
+    def test_raw_segments_are_sealed_as_artifacts(self):
+        job_id = 'job-1789330000-123'
+        self.fixture(job_id)
+        raw = self.artifacts / job_id
+        raw.mkdir(parents=True)
+        (raw / 'raw-0001.txt').write_text('line one\n# end 2026-12-28T00:00:00Z lines=1 bytes=9 sha256=0 dropped=0\n')
+        (raw / 'raw-0002.txt').write_text('line two\n')
+        self.seal(job_id)
+        receipt = self.receipt()
+        items = {item['name']: item for item in receipt['artifacts']}
+        self.assertEqual(sorted(items), ['raw-0001.txt', 'raw-0002.txt'])
+        self.assertEqual(items['raw-0001.txt']['kind'], 'raw_output')
+        self.assertEqual(items['raw-0001.txt']['content_type'], 'text/plain')
+        self.assertEqual(items['raw-0001.txt']['availability'], 'attached')
+        self.assertEqual(items['raw-0002.txt']['availability'], 'attached')
+
 
 if __name__ == '__main__':
     unittest.main()
