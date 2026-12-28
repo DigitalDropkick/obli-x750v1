@@ -1,14 +1,18 @@
 #!/bin/sh
 # Cycle scan: survey every channel in the band, then capture each access point
 # in turn, then each client of each access point, looping until stopped.
-# Usage: ddk-cycle-scan SURVEY_SECONDS AP_SECONDS CLIENT_SECONDS OUTDIR
+# Usage: ddk-cycle-scan SURVEY_SECONDS AP_SECONDS CLIENT_SECONDS MANIFEST
+# MANIFEST is the artifact path (@ARTIFACT@/cycle.txt); its directory holds the pcaps.
 set -u
 survey_s="${1:-60}"
 ap_s="${2:-120}"
 client_s="${3:-120}"
-dir="${4:-/tmp/cycle-scan}"
+case "${4:-}" in
+	*.txt) manifest="$4"; dir="$(dirname "$4")" ;;
+	"") manifest="/tmp/cycle-scan/cycle.txt"; dir="/tmp/cycle-scan" ;;
+	*) dir="$4"; manifest="$dir/cycle.txt" ;;
+esac
 mkdir -p "$dir"
-manifest="$dir/cycle.txt"
 : >> "$manifest"
 
 phys=""

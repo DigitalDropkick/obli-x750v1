@@ -327,7 +327,7 @@ define("wireless.cycle_scan","Cycle scan: survey, then each access point and eac
 	p.resource="wireless-cycle-scan";p.window=true;p.sensitive=true
 	p.confirm="CYCLE SCAN ALL ACCESS POINTS AND CLIENTS IN A LOOP"
 	p.artifacts={artifact("cycle.txt",1048576,"text")}
-	return {"/usr/libexec/ddk-cycle-scan",tostring(o.survey_seconds),tostring(o.ap_seconds),tostring(o.client_seconds),"@ARTIFACT@"}
+	return {"/usr/libexec/ddk-cycle-scan",tostring(o.survey_seconds),tostring(o.ap_seconds),tostring(o.client_seconds),"@ARTIFACT@/cycle.txt"}
 end)
 
 define("wireless.deauth","Deauthenticate a client","DISRUPTIVE",{"/usr/sbin/aireplay-ng"},common({
