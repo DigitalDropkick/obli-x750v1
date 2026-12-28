@@ -71,6 +71,22 @@ class Local:
         return sorted(str(p.relative_to(self.root)) for p in base.rglob('*') if p.is_file())
 
 
+LS_LINE = re.compile(r'\s*(\S.*?)\s+[A-Za-z]+\s+[0-9]+\s+[A-Za-z]+\s+[A-Za-z]+\s+\d+\s+[\d:]+\s+\d{4}\s*$')
+
+
+def parse_ls(output, prefix=''):
+    """Names from smbclient ls output: '  misc   D  0  Mon Dec 28 16:27:25 2026'."""
+    names = []
+    for line in output.splitlines():
+        match = LS_LINE.match(line)
+        if not match:
+            continue
+        name = match.group(1).strip()
+        if name and name not in ('.', '..'):
+            names.append(prefix + name if prefix else name)
+    return sorted(names)
+
+
 class Smb:
     def __init__(self, share, user='', password_file=''):
         self.share = share
@@ -129,13 +145,7 @@ class Smb:
 
     def list(self, prefix=''):
         result = self._run(['ls ' + (prefix + '\\' if prefix else '') + '*'], check=False)
-        names = []
-        for line in result.stdout.splitlines():
-            match = re.match(r'\s*(\S.*?)\s+[A-Za-z]+\s+[0-9]+\s+\w+\s+\d+\s+[\d:]+\s+\d{4}\s*$', line)
-            if match:
-                name = match.group(1).strip()
-                if name not in ('.', '..'):
-                    names.append(prefix + name if prefix else name)
+        names = parse_ls(result.stdout, prefix)
         if not names and result.returncode != 0:
             message = ' '.join(x.strip() for x in (result.stdout, result.stderr) if x.strip())
             if 'NT_STATUS_NO_SUCH_FILE' in message or 'NT_STATUS_OBJECT_NAME_NOT_FOUND' in message:
@@ -292,6 +302,9 @@ def selftest():
     assert backend.get(result['folder'] + '/artifacts/capture.pcap') == b'pcap-bytes'
     assert export(job_id, backend)['state'] == 'exported'  # idempotent re-put
     assert pending_jobs() == []
+    sample = '  misc                                D        0  Mon Dec 28 16:27:25 2026\n  @Recycle                           DS        0  Mon Dec 28 16:25:11 2026\n'
+    assert parse_ls(sample) == ['@Recycle', 'misc'], parse_ls(sample)
+    assert parse_ls(sample, 'misc/') == ['misc/@Recycle', 'misc/misc']
     print('DDK_NAS_EXPORT_OK', json.dumps(result, sort_keys=True))
 
 
