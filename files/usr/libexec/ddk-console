@@ -3301,6 +3301,69 @@ local function list_jobs(brief)
 	return jobs
 end
 
+local RESULT_ACTIONS = {
+	["wireless.target_capture"] = true, ["wireless.cycle_scan"] = true, ["wireless.handshake"] = true,
+	["wireless.hop_capture"] = true, ["wireless.pmkid"] = true, ["wireless.continuous"] = true, ["wireless.survey"] = true,
+}
+local NAS_STATE_ROOT = "/overlay/ddk-field-console/nas-export"
+local PURGE_FREE_KB = 10 * 1024 * 1024
+
+local function nas_state(job_id)
+	local raw = fs.readfile(NAS_STATE_ROOT .. "/" .. job_id .. ".json")
+	if not raw then return { state = "pending" } end
+	local ok, decoded = pcall(json.decode, raw)
+	if not ok or type(decoded) ~= "table" then return { state = "pending" } end
+	return decoded
+end
+
+local function tmp_free_kb()
+	return tonumber(trim(capture("df -Pk /tmp | awk 'NR == 2 {print $4}'"))) or 0
+end
+
+-- Purge the oldest saved-and-exported job directories once /tmp drops under 10 GiB.
+local function purge_tmp_jobs()
+	local free = tmp_free_kb()
+	if free >= PURGE_FREE_KB then return 0 end
+	local jobs = list_jobs(true)
+	local removed = 0
+	for index = #jobs, 1, -1 do
+		if free >= PURGE_FREE_KB then break end
+		local state = jobs[index]
+		local directory = JOB_ROOT .. "/" .. state.id
+		if fs.stat(directory) and runtime_policy.terminal(state.status) and state.saved and not job_process_active(state.id)
+			and nas_state(state.id).state == "exported" then
+			if remove_owned_tree(directory, directory) then
+				removed = removed + 1
+				free = tmp_free_kb()
+			end
+		end
+	end
+	return removed
+end
+
+-- Compact RESULTS listing: every terminal capture job with artifacts, plus export state.
+local function list_results()
+	local results = {}
+	for _, state in ipairs(list_jobs(true)) do
+		local meta = state.metadata or {}
+		local action = meta.action_id or ""
+		if RESULT_ACTIONS[action] then
+			local artifacts = {}
+			for _, item in ipairs(state.artifacts or {}) do
+				if (item.size or 0) > 24 then artifacts[#artifacts + 1] = { name = item.name, size = item.size, kind = item.kind, filename = item.filename, storage = item.storage } end
+			end
+			if #artifacts > 0 then
+				results[#results + 1] = {
+					id = state.id, action = action, status = state.status, saved = state.saved and true or false,
+					created = meta.created_at or 0, started = state.started_at or 0, finished = state.finished_at or 0,
+					artifacts = artifacts, export = nas_state(state.id),
+				}
+			end
+		end
+	end
+	return results
+end
+
 local function stop_job(job_id)
 	if not valid_job_id(job_id) then return nil, "Invalid DDK job ID" end
 	local state = job_state(job_id)
@@ -3634,6 +3697,9 @@ elseif verb == "job" and arg[2] == "reuse" and #arg == 5 then
 	respond(true,reused)
 elseif verb == "job" and arg[2] == "list" and #arg == 2 then
 	respond(true, list_jobs(false))
+elseif verb == "job" and arg[2] == "results" and #arg == 2 then
+	purge_tmp_jobs()
+	respond(true, list_results())
 elseif verb == "job" and arg[2] == "list" and #arg == 3 and arg[3] == "brief" then
 	respond(true, list_jobs(true))
 elseif verb == "job" and arg[2] == "start" and (#arg == 3 or #arg == 4) then

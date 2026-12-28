@@ -423,6 +423,9 @@ def seal_receipt(identifier):
             # Best effort: the state file records pending/exported/failed.
             try:
                 import subprocess
+                subprocess.run(['/usr/libexec/ddk-console', 'job', 'save', identifier],
+                               timeout=120, check=False,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 subprocess.run(['/usr/libexec/ddk-nas-export', 'pending'],
                                timeout=180, check=False,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
