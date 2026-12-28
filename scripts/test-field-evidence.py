@@ -285,6 +285,7 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
         second_size = second_receipt.stat().st_size
         actual_total = first_size + second_size + len(payload)
         shutil.rmtree(second_receipt.parent)
+        (directory / 'evidence').unlink()
         self.worker.write_text(self.worker.read_text().replace('RECEIPT_OUTBOX_BYTE_LIMIT = 512 * 1024 * 1024', f'RECEIPT_OUTBOX_BYTE_LIMIT = {actual_total - 1}'))
         self.seal(job_id='job-1789330001-123', ok=False)
         self.assertEqual(len(self.receipts()), 1)
@@ -335,11 +336,11 @@ class FieldEvidenceReceiptTests(unittest.TestCase):
 
     def test_common_terminal_path_seals_before_retention_delete(self):
         source = (pathlib.Path(__file__).resolve().parents[1] / 'files/usr/libexec/ddk-console').read_text()
-        self.assertIn('local function seal_field_evidence(job_id)', source)
+        self.assertIn('local function seal_field_evidence(job_id, nowait)', source)
         self.assertIn('nixio.exec("/usr/libexec/ddk-input-sealer","receipt",job_id)', source)
         self.assertNotIn('if runtime_policy.terminal(status) then seal_field_evidence(job_id) end', source)
         self.assertIn('local evidence_sealed = not runtime_policy.terminal(state) or fs.lstat(marker) ~= nil', source)
-        self.assertIn('if not active and not evidence_sealed and now - mtime > 5 then', source)
+        self.assertIn('if not active and not evidence_sealed and now - mtime > 5 and seals < 1 then', source)
         self.assertIn('if not active and evidence_sealed and now - mtime > JOB_MAX_AGE then', source)
         self.assertIn('if not retained[index].active and retained[index].evidence_sealed then remove_tree', source)
         self.assertIn('if not seal_field_evidence(job_id) then return nil, "Unable to seal field evidence before deletion" end', source)

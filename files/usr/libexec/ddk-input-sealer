@@ -290,6 +290,14 @@ def seal_receipt(identifier):
     directory = RECEIPT_JOB_ROOT / identifier
     if not (directory / 'status').is_file():
         directory = RECEIPT_SAVED_ROOT / identifier
+    marker = directory / 'evidence'
+    if marker.is_file():
+        return
+    try:
+        lock = os.open(str(directory / 'sealing'), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except OSError:
+        return
+    os.close(lock)
     status = (directory / 'status').read_text().strip()
     if status not in {'complete', 'stopped', 'failed'}:
         raise ValueError('Job is not terminal')
@@ -377,9 +385,17 @@ def seal_receipt(identifier):
         (staging / 'receipt.json').write_text(body)
         (staging / 'receipt.json').chmod(0o600)
         staging.rename(destination)
+        try:
+            marker.write_text('1\n')
+        except OSError:
+            pass
     finally:
         if staging.exists():
             shutil.rmtree(staging)
+        try:
+            (directory / 'sealing').unlink()
+        except OSError:
+            pass
 
 def seal(identifier):
     if not re.fullmatch(r'upload-[0-9]+-[0-9]+-[0-9]+',identifier): raise ValueError('Invalid input ID')

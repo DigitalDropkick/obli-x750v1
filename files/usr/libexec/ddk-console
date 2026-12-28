@@ -2357,7 +2357,7 @@ local function remove_artifact_tree(job_id)
 	return remove_owned_tree(root, root)
 end
 
-local function seal_field_evidence(job_id)
+local function seal_field_evidence(job_id, nowait)
 	if not valid_job_id(job_id) then return false end
 	local pid = nixio.fork()
 	if not pid then return false end
@@ -2368,6 +2368,7 @@ local function seal_field_evidence(job_id)
 		nixio.exec("/usr/libexec/ddk-input-sealer","receipt",job_id)
 		os.exit(127)
 	end
+	if nowait then return false end
 	local done, reason, code = nixio.waitpid(pid)
 	return done == pid and reason == "exited" and code == 0
 end
@@ -2486,6 +2487,7 @@ end
 local function cleanup_transient()
 	cleanup_prepared()
 	local now = os.time()
+	local seals = 0
 	local retained = {}
 	local iterator = fs.dir(JOB_ROOT)
 	if iterator then
@@ -2512,9 +2514,11 @@ local function cleanup_transient()
 				local mtime = stat and stat.mtime or now
 				local marker = path .. "/evidence"
 				local evidence_sealed = not runtime_policy.terminal(state) or fs.lstat(marker) ~= nil
-				if not active and not evidence_sealed and now - mtime > 5 then
-					evidence_sealed = seal_field_evidence(name)
-					if evidence_sealed then pcall(write_file, marker, "1\n") end
+				if not active and not evidence_sealed and now - mtime > 5 and seals < 1 then
+					-- Fire and forget: hashing a large capture takes far longer than a
+					-- job list request should block. The sealer writes the marker.
+					seals = seals + 1
+					seal_field_evidence(name, true)
 				end
 				if not active and evidence_sealed and now - mtime > JOB_MAX_AGE then
 					remove_tree(path)
