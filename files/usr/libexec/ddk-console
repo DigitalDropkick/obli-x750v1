@@ -51,12 +51,16 @@ local function trim(value)
 end
 
 local function respond(ok, data, message, code)
-	io.write(json.stringify({
+	local payload = json.stringify({
 		ok = ok and true or false,
 		data = data,
 		message = message,
 		code = code
-	}) or '{"ok":false,"message":"JSON encoding failed"}')
+	}) or '{"ok":false,"message":"JSON encoding failed"}'
+	-- A client that aborts mid-response leaves the reader stopped; without a bound
+	-- the write blocks forever and the orphaned console burns CPU until killed.
+	pcall(nixio.alarm, 10)
+	io.write(payload)
 	io.write("\n")
 	os.exit(ok and 0 or 1)
 end
@@ -3117,7 +3121,7 @@ local function start_job(action_id, operator_plan)
 	return job_state(job_id)
 end
 
-local function list_jobs()
+local function list_jobs(brief)
 	cleanup_transient()
 	local jobs = {}
 	local seen = {}
@@ -3127,6 +3131,28 @@ local function list_jobs()
 			for name in iterator do
 				if valid_job_id(name) and not seen[name] then
 					local state = job_state(name)
+					if state and brief then
+						-- The full list carries every job's stdout/stderr, which overruns the
+						-- CGI pipe once a few dozen jobs exist. Brief keeps what a list needs.
+						local meta = state.metadata or {}
+						state = {
+							id = state.id,
+							saved = state.saved,
+							status = state.status,
+							started_at = state.started_at,
+							finished_at = state.finished_at,
+							pid = state.pid,
+							metadata = {
+								action_id = meta.action_id,
+								created_at = meta.created_at,
+								options = meta.options,
+								operator_mode = meta.operator_mode
+							},
+							artifact = state.artifact,
+							artifacts = state.artifacts,
+							live_artifacts = state.live_artifacts
+						}
+					end
 					if state then jobs[#jobs + 1] = state; seen[name] = true end
 				end
 			end
@@ -3397,7 +3423,9 @@ elseif verb == "job" and arg[2] == "reuse" and #arg == 5 then
 	if not reused then respond(false,nil,err,"ARTIFACT_REUSE_REJECTED") end
 	respond(true,reused)
 elseif verb == "job" and arg[2] == "list" and #arg == 2 then
-	respond(true, list_jobs())
+	respond(true, list_jobs(false))
+elseif verb == "job" and arg[2] == "list" and #arg == 3 and arg[3] == "brief" then
+	respond(true, list_jobs(true))
 elseif verb == "job" and arg[2] == "start" and (#arg == 3 or #arg == 4) then
 	local state, err
 	if valid_prepared_id(arg[3]) then
