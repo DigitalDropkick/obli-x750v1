@@ -772,11 +772,26 @@ define("wireless.crack","Crack and decrypt a capture (GPU or local)","SECURITY",
 	if o.target=="local" then
 		local wl="-"
 		if o.wordlist~="" then wl=p.upload(o.wordlist)
-		elseif o.wordlist_name~="" then assert(o.wordlist_name:match("^[A-Za-z0-9_.-]+$"),"Invalid wordlist name");wl="/overlay/ddk-field-console/wordlists/"..o.wordlist_name end
+		elseif o.wordlist_name~="" then assert(o.wordlist_name:match("^[A-Za-z0-9_./-]+$") and not o.wordlist_name:find("..",1,true),"Invalid wordlist name");wl="/overlay/ddk-field-console/wordlists/"..o.wordlist_name end
 		a={"/usr/libexec/ddk-wireless-crack",o.job,wl,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@/decrypted.pcap"}
 	else
 		a={"/usr/libexec/ddk-gpu-crack",o.job,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@/decrypted.pcap",o.target}
 	end
+	p.artifacts={artifact("decrypted.pcap",64*1048576,"pcap")}
+	p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
+	return a
+end)
+
+define("wireless.crack705","Crack and decrypt with a wordlist stored on 705","SECURITY",{"/usr/libexec/ddk-705-crack"},common({
+	text("job","Capture job ID","",""),
+	text("remote","Wordlist path on 705","",""),
+	text("bssid","Access point MAC (optional)","","optional_mac"),
+	text("ssid","Network name","","ssid")
+}),function(o,c,p)
+	assert(o.job:match("^job%-%d+%-%d+$"),"Enter a capture job ID like job-1798314070-22187")
+	assert(o.remote~="" and o.remote:match("^[A-Za-z0-9_./-]+$") and not o.remote:find("..",1,true),"Select a wordlist on 705")
+	p.resource="wireless-crack-"..o.job
+	local a={"/usr/libexec/ddk-705-crack",o.job,o.remote,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@/decrypted.pcap"}
 	p.artifacts={artifact("decrypted.pcap",64*1048576,"pcap")}
 	p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
 	return a
@@ -844,7 +859,7 @@ define("forensics.debug_server","Attach a GDB debugger","DISRUPTIVE",{"/usr/bin/
 end)
 
 -- Transfers and recovery should finish naturally unless the operator sets a deadline.
-for _,id in ipairs({"storage.ddrescue","android.operator","serial.console","automation.mqtt_subscribe","camera.video","can.capture","wireless.monitor","wireless.target_capture","monitoring.bandwidth","capture.ring","serial.transfer","monitoring.resources","forensics.trace","cases.export","gps.session","forensics.debug_server","storage.clone"}) do
+for _,id in ipairs({"storage.ddrescue","android.operator","serial.console","automation.mqtt_subscribe","camera.video","can.capture","wireless.monitor","wireless.target_capture","wireless.crack705","monitoring.bandwidth","capture.ring","serial.transfer","monitoring.resources","forensics.trace","cases.export","gps.session","forensics.debug_server","storage.clone"}) do
 	for _,f in ipairs(M.actions[id].fields) do if f.name=="duration" then f.default=0 end end
 end
 

@@ -1,0 +1,52 @@
+#!/bin/sh
+# Crack a saved capture with a wordlist stored on 705. The wordlist is cached
+# on the router the first time so later runs are local.
+# Usage: ddk-705-crack JOB_ID REMOTE_WORDLIST BSSID SSID ARTIFACT_DIR
+set -eu
+job="$1"
+remote="$2"
+bssid="$3"
+ssid="$4"
+artifact="$5"
+[ "$bssid" = "@EMPTY@" ] && bssid=""
+[ "$ssid" = "@EMPTY@" ] && ssid=""
+case "$remote" in
+	*..*|/*|"") printf 'Invalid wordlist path on 705\n'; exit 1 ;;
+esac
+case "$artifact" in *.pcap) ;; *) artifact="$artifact/decrypted.pcap" ;; esac
+
+capture="/overlay/ddk-field-console/artifacts/$job/wireless.pcap"
+[ -f "$capture" ] || capture="/tmp/ddk/jobs/$job/wireless.pcap"
+if [ ! -f "$capture" ]; then
+	printf 'Capture not found for %s\n' "$job"
+	exit 1
+fi
+
+KEY=/root/.ssh/id_ed25519_gpu
+HOST=kestrel-admin@100.75.112.127
+ROOT='$HOME/.local/share/meshdeck/pocket-history/wordlists'
+flat="$(printf '%s' "$remote" | sed 's,^\./,,' | tr '/' '_')"
+cache="/overlay/ddk-field-console/wordlists/705-$flat"
+
+if [ ! -s "$cache" ]; then
+	size="$(ssh -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=8 "$HOST" "stat -c %s \"$ROOT/$remote\"" 2>/dev/null || echo 0)"
+	if [ "$size" -le 0 ]; then
+		printf 'Wordlist %s is not readable on 705\n' "$remote"
+		exit 1
+	fi
+	avail="$(df -Pk /overlay | awk 'NR==2 {print $4 * 1024}')"
+	if [ "$size" -gt "$avail" ]; then
+		printf 'Wordlist %s needs %s bytes; only %s free on the router\n' "$remote" "$size" "$avail"
+		exit 1
+	fi
+	printf 'Fetching %s from 705 (%s bytes)\n' "$remote" "$size"
+	if ! ssh -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=8 "$HOST" "cat \"$ROOT/$remote\"" > "$cache.tmp"; then
+		rm -f "$cache.tmp"
+		printf 'Cannot fetch %s from 705\n' "$remote"
+		exit 1
+	fi
+	mv "$cache.tmp" "$cache"
+fi
+
+printf 'Wordlist: %s\n' "$cache"
+exec /usr/libexec/ddk-wireless-crack "$job" "$cache" "$bssid" "$ssid" "$artifact"

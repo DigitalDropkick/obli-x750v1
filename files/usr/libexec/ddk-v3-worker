@@ -111,7 +111,8 @@ local function stop_child()
 	if not pid then return end
 	-- Only the group created by this worker is signalled; no global pidof/killall.
 	n.kill(-pid, 15)
-	for _ = 1, 10 do
+	-- Helpers restore radios and remove monitor interfaces on TERM; give them time.
+	for _ = 1, 60 do
 		local done = n.waitpid(pid, "nohang")
 		if done and done > 0 then pid = nil; return end
 		n.nanosleep(0, 100000000)
