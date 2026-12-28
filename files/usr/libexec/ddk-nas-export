@@ -331,7 +331,22 @@ def main():
     if len(sys.argv) >= 3 and sys.argv[1] == 'get-b64':
         import base64
         backend = backend_from_config()
-        sys.stdout.write(base64.b64encode(backend.get(sys.argv[2])).decode())
+        try:
+            data = backend.get(sys.argv[2])
+        except Exception as error:
+            sys.stderr.write(str(error) + '\n')
+            sys.exit(1)
+        sys.stdout.write(base64.b64encode(data).decode())
+        return
+    if len(sys.argv) >= 3 and sys.argv[1] == 'put-b64':
+        import base64
+        backend = backend_from_config()
+        try:
+            backend.put(sys.argv[2], base64.b64decode(sys.stdin.read()))
+        except Exception as error:
+            sys.stderr.write(str(error) + '\n')
+            sys.exit(1)
+        print('{"stored": true}')
         return
     if len(sys.argv) >= 3 and sys.argv[1] == 'state':
         print(json.dumps(read_state(sys.argv[2]) or {'job': sys.argv[2], 'state': 'pending'}, sort_keys=True))
