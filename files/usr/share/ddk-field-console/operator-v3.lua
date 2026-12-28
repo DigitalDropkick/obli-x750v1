@@ -286,7 +286,7 @@ define("wireless.target_capture","Channel-locked AP or client capture","DISRUPTI
 	assert(tonumber(ap:sub(1,2),16)%2==0,"Access point must be a unicast MAC address")
 	local client=""
 	if o.client~="" then client=mac(o.client,"Client");assert(client~=ap,"Client and access point must differ");assert(tonumber(client:sub(1,2),16)%2==0,"Client must be a unicast MAC address") end
-	p.resource="wireless-target-"..o.phy;p.window=true;p.sensitive=true
+	p.resource="wireless-target-"..o.phy;p.window=true
 	p.confirm="TARGET CAPTURE "..ap.." ON CHANNEL "..o.channel
 	p.artifacts={artifact("wireless.pcap",o.output_mib*1048576,"wireless_capture")};p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
 	return {"/usr/libexec/ddk-target-capture",o.phy,tostring(o.channel),ap,client~="" and client or "@EMPTY@","@ARTIFACT@/wireless.pcap"}
@@ -304,7 +304,7 @@ define("wireless.handshake","Capture a WPA handshake (channel-aware deauth + cap
 	local ap=mac(o.ap,"Access point");assert(ap~="00:00:00:00:00:00","Enter the access point MAC")
 	local client=""
 	if o.client~="" then client=mac(o.client,"Client");assert(client~=ap,"Client and access point must differ") end
-	p.resource="wireless-handshake-"..o.phy;p.window=true;p.sensitive=true
+	p.resource="wireless-handshake-"..o.phy;p.window=true
 	p.confirm="HANDSHAKE "..ap.." ON CHANNEL "..o.channel
 	p.artifacts={artifact("wireless.pcap",64*1048576,"wireless_capture")};p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
 	return {"/usr/libexec/ddk-handshake-capture",o.phy,tostring(o.channel),ap,client~="" and client or "@EMPTY@",tostring(o.seconds),"@ARTIFACT@/wireless.pcap"}
@@ -313,7 +313,7 @@ end)
 define("wireless.continuous","Continuous all-band all-channel collection","DISRUPTIVE",{"/usr/libexec/ddk-continuous-collect"},common({
 	integer("dwell","Seconds per channel",20,5,120)
 }),function(o,c,p)
-	p.resource="wireless-continuous-all";p.window=true;p.sensitive=true
+	p.resource="wireless-continuous-all";p.window=true
 	p.confirm="CONTINUOUS ALL-BAND ALL-CHANNEL COLLECTION"
 	p.artifacts={artifact("continuous.txt",1048576,"text")}
 	return {"/usr/libexec/ddk-continuous-collect","all",tostring(o.dwell),"@ARTIFACT@/continuous.txt"}
@@ -324,7 +324,7 @@ define("wireless.cycle_scan","Cycle scan: survey, then each access point and eac
 	integer("ap_seconds","Seconds per access point",120,10,3600),
 	integer("client_seconds","Seconds per client",120,10,3600)
 }),function(o,c,p)
-	p.resource="wireless-cycle-scan";p.window=true;p.sensitive=true
+	p.resource="wireless-cycle-scan";p.window=true
 	p.confirm="CYCLE SCAN ALL ACCESS POINTS AND CLIENTS IN A LOOP"
 	p.artifacts={artifact("cycle.txt",1048576,"text")}
 	return {"/usr/libexec/ddk-cycle-scan",tostring(o.survey_seconds),tostring(o.ap_seconds),tostring(o.client_seconds),"@ARTIFACT@/cycle.txt"}
