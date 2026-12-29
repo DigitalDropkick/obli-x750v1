@@ -385,9 +385,12 @@ for attempt in range(1, ATTEMPTS + 1):
             burst_more = False
 
 # --- Verdict ---------------------------------------------------------------
+drain_end = time.time() + 8.0
 for fr in reader.read():
     frames_total += 1
     process(fr)
+    if time.time() >= drain_end:
+        break
 
 summary = "Frames: %d  Deauth sent: %d  ACKed: %s  EAPOL: %d  Reconnect: %d" % (
     frames_total, deauth_sent, "yes" if acked else "no", eapol_count, reconnect)
