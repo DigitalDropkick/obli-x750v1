@@ -60,7 +60,12 @@ if [ -z "$key" ]; then
 fi
 printf '\nPASSWORD: %s\n' "$key"
 if airdecap-ng -p "$key" ${ssid:+-e "$ssid"} -o "$decrypted" "$capture" 2>&1; then
-	printf 'Decrypted capture: %s\n' "$decrypted"
+	if [ -f "$decrypted" ] && [ "$(wc -c < "$decrypted")" -le 24 ]; then
+		rm -f "$decrypted"
+		printf 'No encrypted data frames in this capture; nothing to decrypt.\n'
+	else
+		printf 'Decrypted capture: %s\n' "$decrypted"
+	fi
 else
 	printf 'Decryption failed; the capture is kept and can be exported.\n'
 fi
