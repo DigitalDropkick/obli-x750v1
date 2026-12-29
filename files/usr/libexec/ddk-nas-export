@@ -74,6 +74,32 @@ def sha256_hex(data):
     return hashlib.sha256(data).hexdigest()
 
 
+JOB_TYPES = {
+    'wireless.handshake': 'handshake', 'wireless.pmkid': 'pmkid',
+    'wireless.hop_capture': 'hop', 'wireless.monitor': 'survey',
+    'wireless.survey': 'survey', 'wireless.target_capture': 'target',
+    'wireless.continuous': 'continuous', 'wireless.crack': 'crack',
+    'wireless.crack705': 'crack', 'wireless.cycle_scan': 'survey',
+    'wireless.file_analysis': 'test', 'wireless.deauth': 'deauth',
+}
+
+
+def job_type(metadata):
+    action = metadata.get('action_id') or ''
+    if action in JOB_TYPES:
+        return JOB_TYPES[action]
+    tail = action.rsplit('.', 1)[-1].replace('_', '-')
+    return part(tail, 'job')
+
+
+def job_host(job_id):
+    """Host suffix on a job id (job-<epoch>-<pid>-<type>-<host>), else router."""
+    bits = str(job_id or '').split('-')
+    if len(bits) >= 6 and bits[-1] in ('router', '705', 'vm', 'nas'):
+        return bits[-1]
+    return 'router'
+
+
 def folder_for(metadata):
     """<bssid-or-client-or-ssid>/<scan-name>-<YYYY-MM-DD>-<HHMM>"""
     options = metadata.get('options') or {}
@@ -86,7 +112,8 @@ def folder_for(metadata):
         created = int(time.time())
     stamp = time.strftime('%Y-%m-%d-%H%M', time.gmtime(created))
     scan = part(metadata.get('action_id'), 'scan')
-    return key + '/' + scan + '-' + stamp
+    host = job_host(metadata.get('job_id') or metadata.get('id'))
+    return key + '/' + scan + '-' + host + '-' + stamp
 
 
 class Local:
@@ -378,6 +405,8 @@ def export(job_id, backend=None, config_path=None):
         manifest = {
             'schema': 'ddk-nas-export/v1',
             'job': job_id,
+            'type': job_type(metadata),
+            'host': job_host(job_id),
             'jobs': jobs,
             'runs': len(jobs),
             'envelope_id': record.get('envelope_id') or envelope_id(job_id),

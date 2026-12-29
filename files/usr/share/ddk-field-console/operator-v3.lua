@@ -821,7 +821,7 @@ define("wireless.crack","Crack and decrypt a capture (GPU, FieldStation VM or lo
 	text("ssid","Network name","","ssid"),
 	choice("target","Run on",{"auto","gpu","vm","local"},"auto")
 }),function(o,c,p)
-	assert(o.job:match("^job%-%d+%-%d+$"),"Enter a capture job ID like job-1798314070-22187")
+	assert(o.job:match("^job%-%d+%-%d+[%-%w]*$"),"Enter a capture job ID like job-1798314070-22187")
 	p.resource="wireless-crack-"..o.job
 	local a
 	if o.target=="vm" then
@@ -845,7 +845,7 @@ define("wireless.crack705","Crack and decrypt with a wordlist stored on 705","SE
 	text("bssid","Access point MAC (optional)","","optional_mac"),
 	text("ssid","Network name","","ssid")
 }),function(o,c,p)
-	assert(o.job:match("^job%-%d+%-%d+$"),"Enter a capture job ID like job-1798314070-22187")
+	assert(o.job:match("^job%-%d+%-%d+[%-%w]*$"),"Enter a capture job ID like job-1798314070-22187")
 	assert(o.remote~="" and o.remote:match("^[A-Za-z0-9_./-]+$") and not o.remote:find("..",1,true),"Select a wordlist on 705")
 	p.resource="wireless-crack-"..o.job
 	local a={"/usr/libexec/ddk-705-crack",o.job,o.remote,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@/decrypted.pcap"}

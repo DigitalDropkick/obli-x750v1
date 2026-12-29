@@ -1651,7 +1651,26 @@ local acquire_lock
 local release_lock
 
 local function valid_job_id(value)
-	return type(value) == "string" and value:match("^job%-%d+%-%d+$") ~= nil
+	return type(value) == "string" and value:match("^job%-%d+%-%d+[%-%w]*$") ~= nil
+end
+
+local JOB_TYPE_NAMES = {
+	["wireless.handshake"] = "handshake", ["wireless.pmkid"] = "pmkid",
+	["wireless.hop_capture"] = "hop", ["wireless.monitor"] = "survey",
+	["wireless.survey"] = "survey", ["wireless.target_capture"] = "target",
+	["wireless.continuous"] = "continuous", ["wireless.crack"] = "crack",
+	["wireless.crack705"] = "crack", ["wireless.cycle_scan"] = "survey",
+	["wireless.file_analysis"] = "test", ["wireless.deauth"] = "deauth",
+}
+
+local function job_type_name(action_id)
+	local name = JOB_TYPE_NAMES[action_id]
+	if not name then
+		name = type(action_id) == "string" and action_id:match("%.([%w_]+)$") or "job"
+	end
+	name = name:lower():gsub("[^a-z0-9]+", "-"):gsub("^%-+", ""):gsub("%-+$", "")
+	if name == "" then name = "job" end
+	return name
 end
 
 local function valid_report_id(value)
@@ -3076,7 +3095,7 @@ local function start_job(action_id, operator_plan)
 
 	local job_id, job_dir
 	for offset = 0, 9 do
-		job_id = string.format("job-%d-%d", os.time() + offset, nixio.getpid())
+		job_id = string.format("job-%d-%d-%s-router", os.time() + offset, nixio.getpid(), job_type_name(action_id))
 		job_dir = JOB_ROOT .. "/" .. job_id
 		if not fs.stat(job_dir) then break end
 		job_id, job_dir = nil, nil
