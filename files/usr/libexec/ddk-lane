@@ -34,6 +34,11 @@ INBOX = os.environ.get("DDK_LANE_INBOX", "/mnt/FieldWork/ddk-inbox")
 JOB_RE = re.compile(r"^job-\d+-\d+$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$")
 TREE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+CRACK_DIR = os.environ.get("DDK_LANE_CRACK", "/mnt/FieldWork/crack")
+WORDLIST_DIR = os.environ.get("DDK_LANE_WORDLISTS", "/mnt/FieldWork/wordlists")
+WORDLIST_ORDER = ["0-known-lft1.txt", "wpa-top4800.txt", "Top304Thousand-probable-v2.txt"]
+CRACK_RUNTIME = int(os.environ.get("DDK_LANE_CRACK_RUNTIME", "110"))
+PCAP_MAGIC = (b"\xd4\xc3\xb2\xa1", b"\xa1\xb2\xc3\xd4", b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d")
 
 
 def index_line(rel, size, digest, job):
@@ -157,6 +162,89 @@ def verify_pcap(path, bssid, client=""):
     }
 
 
+def _run(argv, cwd, timeout):
+    import subprocess
+
+    try:
+        done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True,
+                              timeout=timeout)
+        return done.returncode, (done.stdout or "") + (done.stderr or "")
+    except FileNotFoundError as exc:
+        return 127, str(exc)
+    except subprocess.TimeoutExpired:
+        return 124, "timeout"
+
+
+def crack_hash(hash_path, work, wordlists):
+    """Run hashcat against one .22000 file; returns (state, password, log)."""
+    pot = os.path.join(work, "hashcat.potfile")
+    out = os.path.join(work, "found.txt")
+    for path in (pot, out):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    log = ""
+    for wordlist in wordlists:
+        code, log = _run(["hashcat", "-m", "22000", "-a", "0", "--potfile-path", pot,
+                          "--quiet", "--runtime", str(CRACK_RUNTIME), "-o", out,
+                          hash_path, wordlist], work, CRACK_RUNTIME + 40)
+        if os.path.isfile(out):
+            with open(out) as handle:
+                for line in handle:
+                    line = line.rstrip("\n")
+                    if ":" in line:
+                        # hashcat writes "<hash>:<password>"; the 22000 hash
+                        # itself carries colons in its message-pair field.
+                        return "done", line.rsplit(":", 1)[1], log[-400:]
+        if code == 124:
+            return "timeout", None, log[-400:]
+    return "exhausted", None, log[-400:]
+
+
+def crack_request(body, name, wordlist=""):
+    """Accept a pcap or a .22000 hash file and return the crack result dict."""
+    work = os.path.join(CRACK_DIR, name)
+    os.makedirs(work, exist_ok=True)
+    hash_path = os.path.join(work, "hash.22000")
+    if body[:4] in PCAP_MAGIC:
+        pcap = os.path.join(work, "capture.pcap")
+        with open(pcap, "wb") as handle:
+            handle.write(body)
+        code, log = _run(["hcxpcapngtool", "-o", hash_path, pcap], work, 120)
+        if code != 0 or not os.path.isfile(hash_path):
+            return {"ok": True, "name": name, "state": "no-hashes",
+                    "password": None, "detail": log[-300:]}
+    else:
+        with open(hash_path, "wb") as handle:
+            handle.write(body)
+    with open(hash_path) as handle:
+        hashes = [line for line in handle if line.startswith("WPA*")]
+    if not hashes:
+        return {"ok": True, "name": name, "state": "no-hashes", "password": None}
+    names = [wordlist] if wordlist else WORDLIST_ORDER
+    paths = []
+    for item in names:
+        if not NAME_RE.match(item):
+            continue
+        candidate = os.path.join(WORDLIST_DIR, item)
+        if os.path.isfile(candidate) and os.path.getsize(candidate) > 0:
+            paths.append(candidate)
+    if not paths:
+        return {"ok": True, "name": name, "state": "no-wordlists",
+                "password": None, "hashes": len(hashes)}
+    state, password, log = crack_hash(hash_path, work, paths)
+    result = {"ok": True, "name": name, "state": state, "password": password,
+              "hashes": len(hashes), "wordlists": [os.path.basename(p) for p in paths],
+              "detail": log}
+    try:
+        with open(os.path.join(work, "result.json"), "w") as handle:
+            json.dump(result, handle, sort_keys=True)
+    except OSError:
+        pass
+    return result
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "ddk-lane/%d" % VERSION
 
@@ -183,7 +271,22 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
-        if urlparse(self.path).path != "/healthz":
+        parsed = urlparse(self.path)
+        if parsed.path == "/v1/crack":
+            if not self._authed():
+                return
+            name = (parse_qs(parsed.query).get("name") or [""])[0].strip()
+            if not NAME_RE.match(name):
+                self._send(400, {"ok": False, "error": "bad name"})
+                return
+            path = os.path.join(CRACK_DIR, name, "result.json")
+            try:
+                with open(path) as handle:
+                    self._send(200, json.load(handle))
+            except (OSError, ValueError):
+                self._send(404, {"ok": False, "error": "no result"})
+            return
+        if parsed.path != "/healthz":
             self._send(404, {"ok": False, "error": "not found"})
             return
         if not self._authed():
@@ -254,6 +357,33 @@ class Handler(BaseHTTPRequestHandler):
             if not self._authed():
                 return
             self._inbox(parse_qs(parsed.query))
+            return
+        if parsed.path == "/v1/crack":
+            if not self._authed():
+                return
+            query = parse_qs(parsed.query)
+            name = (query.get("name") or [""])[0].strip()
+            wordlist = (query.get("wordlist") or [""])[0].strip()
+            if not NAME_RE.match(name):
+                self._send(400, {"ok": False, "error": "bad name"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if length <= 0:
+                self._send(400, {"ok": False, "error": "empty body"})
+                return
+            if length > MAX_BODY:
+                self._send(413, {"ok": False, "error": "body over 64 MiB"})
+                return
+            body = self.rfile.read(length)
+            try:
+                result = crack_request(body, name, wordlist)
+            except Exception as exc:  # noqa: BLE001 — always answer JSON
+                self._send(500, {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)})
+                return
+            self._send(200, result)
             return
         if parsed.path != "/v1/handshake/verify":
             self._send(404, {"ok": False, "error": "not found"})
