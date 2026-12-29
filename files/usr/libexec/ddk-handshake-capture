@@ -29,6 +29,7 @@ if len(args) < 6:
 PHY = args[0]
 CHANNEL = int(args[1])
 BSSID = args[2].lower()
+MAX_BYTES = 16 * 1024 * 1024  # data frames now ride along; keep /tmp bounded
 CLIENT = "" if args[3] in ("@EMPTY@", "", "-") else args[3].lower()
 SECONDS = int(args[4])
 OUT = args[5]
@@ -385,6 +386,7 @@ for attempt in range(1, ATTEMPTS + 1):
     if eapol_count and not pair:
         window = max(window, min(3.0, remaining))
     t_end = time.time() + window
+    capped = False
     while time.time() < t_end:
         for fr in reader.read(limit=65536):
             frames_total += 1
@@ -393,8 +395,15 @@ for attempt in range(1, ATTEMPTS + 1):
                 break
         if pair:
             break
+        try:
+            if os.path.getsize(OUT) >= MAX_BYTES:
+                capped = True
+                say("Capture reached %d MiB — stopping early" % (MAX_BYTES // (1024 * 1024)))
+                break
+        except OSError:
+            pass
         time.sleep(0.1)
-    if pair:
+    if pair or capped:
         break
     if attempt == 1:
         if CLIENT and client_frames == 0:
