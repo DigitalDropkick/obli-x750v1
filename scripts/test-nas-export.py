@@ -241,6 +241,28 @@ def test_undeclared_hop_segment_pcaps_are_recorded_as_bulk():
         assert (folder / "artifacts" / "hop-r2-phy1.pcap").exists()
 
 
+def test_resumed_run_reclassifies_a_grown_segment_as_bulk():
+    module = load()
+    with tempfile.TemporaryDirectory() as root:
+        share = _export_env(module, root)
+        first = _hop_job(module, root, "job-1798483820-16615", 1798483820)
+        (pathlib.Path(root) / "artifacts" / first / "hop-r1-phy1.pcap").write_bytes(b"\0" * 2048)
+        one = module.export(first)
+        folder = share / one["folder"]
+        manifest = json.loads((folder / "manifest.json").read_text())
+        assert [entry["name"] for entry in manifest["bulk"]] == [], manifest["bulk"]
+        assert "hop-r1-phy1.pcap" in [entry["name"] for entry in manifest["files"]]
+        second = _hop_job(module, root, "job-1798490000-22222", 1798490000)
+        (pathlib.Path(root) / "artifacts" / second / "hop-r1-phy1.pcap").write_bytes(
+            b"\0" * (module.TEXT_LIMIT + 7))
+        two = module.export(second)
+        assert two["folder"] == one["folder"], (one, two)
+        manifest = json.loads((folder / "manifest.json").read_text())
+        assert [entry["name"] for entry in manifest["bulk"]] == ["hop-r1-phy1.pcap"], manifest["bulk"]
+        assert manifest["bulk"][0]["size"] == module.TEXT_LIMIT + 7, manifest["bulk"]
+        assert "hop-r1-phy1.pcap" not in [entry["name"] for entry in manifest["files"]], manifest["files"]
+
+
 def test_export_batches_into_one_smbclient_session_and_skips_mkdirs_on_resume():
     module = load()
     with tempfile.TemporaryDirectory() as root:
@@ -363,6 +385,7 @@ def main():
         test_bulk_artifact_over_1_mib_is_deferred_to_the_705,
         test_export_batches_into_one_smbclient_session_and_skips_mkdirs_on_resume,
         test_undeclared_hop_segment_pcaps_are_recorded_as_bulk,
+        test_resumed_run_reclassifies_a_grown_segment_as_bulk,
     ]
     for test in tests:
         test()

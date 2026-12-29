@@ -343,8 +343,13 @@ def export(job_id, backend=None, config_path=None):
         merged_bulk = {entry['name']: entry for entry in previous.get('bulk', [])
                        if isinstance(entry, dict) and entry.get('name')}
         merged_bulk.update({entry['name']: entry for entry in bulk})
-        for name in merged_files:
-            merged_bulk.pop(name, None)
+        # The latest run decides whether a name is inline (files) or deferred
+        # (bulk): a resumed hop run reuses hop-r1-phy1.pcap and it can grow past
+        # the inline limit, so the new classification has to win either way.
+        for entry in files:
+            merged_bulk.pop(entry['name'], None)
+        for entry in bulk:
+            merged_files.pop(entry['name'], None)
         jobs = [job for job in previous.get('jobs', []) if isinstance(job, str)]
         if job_id not in jobs:
             jobs.append(job_id)
