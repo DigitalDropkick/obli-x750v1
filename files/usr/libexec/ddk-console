@@ -3593,6 +3593,111 @@ local function oui_lookup(macs)
 	return out
 end
 
+local FS_TREE = {}
+-- FieldStation inbox tree: <type>/<mac>__<vendor>/<date>-<HHMM>-<action>-<ssid>
+-- Vendor comes from the offline OUI table; type is a coarse guess from the
+-- vendor name. The MAC stays in the path so a device is recognisable.
+FS_TREE.types = {
+	{ "camera", { "hikvision", "dahua", "axis", "arlo", "wyze", "reolink", "amcrest", "eufy", "annke", "swann", "lorex", "uniview" } },
+	{ "printer", { "brother", "canon", "epson", "lexmark", "xerox", "ricoh", "zebra", "dymo" } },
+	{ "ap", { "tp-link", "netgear", "ubiquiti", "cisco", "aruba", "d-link", "linksys", "mikrotik", "zyxel", "gl technologies", "belkin", "eero", "comtrend", "actiontec", "ruckus", "meraki", "juniper", "fortinet", "tenda", "mercusys", "totolink", "edimax", "buffalo", "avm", "fritz", "cambium", "extreme networks", "sonicwall", "peplink" } },
+	{ "iot", { "espressif", "tuya", "sonoff", "itead", "aqara", "shelly", "signify", "philips", "wemo", "lutron", "ecobee", "honeywell", "raspberry pi", "amazon", "ring", "nest", "smartthings", "particle", "nordic semiconductor", "silicon labs", "texas instruments", "dialog semiconductor", "cypress", "insteon", "august", "chamberlain", "ecovacs", "irobot", "roborock" } },
+	{ "phone", { "apple", "samsung", "oneplus", "motorola", "xiaomi", "huawei", "oppo", "vivo", "zte", "nokia", "tcl", "realme", "honor", "nothing", "htc", "blackberry", "alcatel", "essential", "fairphone", "kyocera", "sharp", "infinix", "tecno", "itel", "meizu", "sony mobile", "google" } },
+	{ "tv", { "roku", "vizio", "sonos", "tivo", "nintendo", "valve", "chromecast", "hisense", "skyworth", "sony", "panasonic", "lg electronics", "microsoft" } },
+	{ "laptop", { "hp", "intel", "liteon", "qualcomm", "broadcom", "asus", "acer", "dell", "hewlett", "toshiba", "micro-star", "gigabyte", "razer", "framework", "wistron", "compal", "quanta", "pegatron", "foxconn", "hon hai", "inventec", "clevo", "system76", "purism", "lenovo", "realtek" } },
+}
+
+FS_TREE.actions = {
+	["wireless.handshake"] = "handshake",
+	["wireless.target_capture"] = "target",
+	["wireless.hop_capture"] = "hop",
+	["wireless.pmkid"] = "pmkid",
+	["wireless.cycle_scan"] = "cycle",
+	["wireless.continuous"] = "continuous",
+	["wireless.survey"] = "survey",
+}
+
+function FS_TREE.slug(text, maxlen)
+	local out = tostring(text or ""):lower():gsub("[^%w]+", "-"):gsub("^%-+", ""):gsub("%-+$", "")
+	maxlen = maxlen or 24
+	if #out > maxlen then out = out:sub(1, maxlen):gsub("%-+$", "") end
+	return out
+end
+
+function FS_TREE.vendor_matches(vendor, key)
+	local v, k, start = vendor:lower(), key:lower(), 1
+	while true do
+		local i, j = v:find(k, start, true)
+		if not i then return false end
+		local before = i == 1 or not v:sub(i - 1, i - 1):match("%a")
+		local after = j == #v or not v:sub(j + 1, j + 1):match("%a")
+		if before and after then return true end
+		start = j + 1
+	end
+end
+
+FS_TREE.corp = { "inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "llc", "gmbh", "technologies", "technology", "electronics", "electronic", "communications", "communication", "international", "systems", "solutions", "group", "holdings", "sarl", "bv", "ag", "plc", "pty" }
+
+function FS_TREE.vendor_slug(vendor)
+	local out = FS_TREE.slug(vendor, 48)
+	while true do
+		local trimmed = out:gsub("%-(%a+)$", function(tok)
+			for _, word in ipairs(FS_TREE.corp) do
+				if tok == word then return "" end
+			end
+			return tok
+		end)
+		if trimmed == out then break end
+		out = trimmed:gsub("%-+$", "")
+	end
+	if #out > 20 then out = out:sub(1, 20):gsub("%-+$", "") end
+	return out
+end
+
+function FS_TREE.device_type(vendor)
+	if vendor == nil or vendor == "" then return "unknown" end
+	for _, entry in ipairs(FS_TREE.types) do
+		for _, key in ipairs(entry[2]) do
+			if FS_TREE.vendor_matches(vendor, key) then return entry[1] end
+		end
+	end
+	return "unknown"
+end
+
+function FS_TREE.tree(job_id, metadata)
+	metadata = type(metadata) == "table" and metadata or {}
+	local options = type(metadata.options) == "table" and metadata.options or {}
+	local created = tonumber(metadata.created_at) or os.time()
+	local date = os.date("!%Y-%m-%d", created)
+	local hhmm = os.date("!%H%M", created)
+	local action = FS_TREE.actions[metadata.action_id] or FS_TREE.slug(metadata.action_id or "scan", 16)
+	if action == "" then action = "scan" end
+	local mac, ssid, bssid = "", tostring(options.ssid or ""), tostring(options.bssid or options.ap or "")
+	local text = fs.readfile(ARTIFACT_ROOT .. "/" .. job_id .. "/handshake.txt")
+	if text then
+		if ssid == "" then ssid = text:match("\nssid:%s*([^\n]+)") or "" end
+		if bssid == "" then bssid = text:match("\nbssid:%s*([^\n]+)") or "" end
+		mac = text:match("client%s+([%x:]+)") or text:match("\nclient:%s*([%x:]+)") or ""
+	end
+	if mac == "" then mac = tostring(options.client or options.mac or "") end
+	if mac == "" then mac = bssid end
+	local hex = mac:gsub("[^%x]", "")
+	local macname, vendor, random = "no-mac", "", false
+	if #hex == 12 then
+		macname = (hex:sub(1, 2) .. "-" .. hex:sub(3, 4) .. "-" .. hex:sub(5, 6) .. "-" .. hex:sub(7, 8) .. "-" .. hex:sub(9, 10) .. "-" .. hex:sub(11, 12)):lower()
+		local looked = oui_lookup({ mac })
+		vendor = (looked[1] and looked[1].vendor) or ""
+		random = looked[1] and looked[1].random or false
+	end
+	local vslug = FS_TREE.vendor_slug(vendor)
+	if vslug == "" then vslug = random and "random" or "unknown" end
+	local dtype = macname == "no-mac" and "scan" or FS_TREE.device_type(vendor)
+	local scan = date .. "-" .. hhmm .. "-" .. action
+	local sslug = FS_TREE.slug(ssid, 24)
+	if sslug ~= "" then scan = scan .. "-" .. sslug end
+	return dtype .. "/" .. macname .. "__" .. vslug .. "/" .. scan
+end
+
 -- luci.jsonc drops nil keys; a function value serialises as JSON null.
 local JSON_NULL = function() end
 
@@ -4011,7 +4116,9 @@ elseif verb == "job" and arg[2] == "fieldstation" and #arg == 4 then
 	local path = ARTIFACT_ROOT .. "/" .. arg[3] .. "/" .. name
 	if not fs.lstat(path) then path = JOB_ROOT .. "/" .. arg[3] .. "/" .. name end
 	if not fs.lstat(path) then respond(false, nil, "Artifact not found", "ARTIFACT_NOT_FOUND") end
-	local handle = io.popen("/usr/libexec/ddk-send-fieldstation " .. shell_quote(arg[3]) .. " " .. shell_quote(name) .. " " .. shell_quote(path) .. " 2>/dev/null")
+	local state = job_state(arg[3])
+	local tree = FS_TREE.tree(arg[3], state and state.metadata or nil)
+	local handle = io.popen("/usr/libexec/ddk-send-fieldstation " .. shell_quote(arg[3]) .. " " .. shell_quote(name) .. " " .. shell_quote(path) .. " " .. shell_quote(tree) .. " 2>/dev/null")
 	local output = handle and handle:read("*a") or ""
 	if handle then handle:close() end
 	local decoded = output ~= "" and json.parse(output) or nil

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """ddk-send-fieldstation — push one job artifact to the FieldStation lane inbox.
 
-Usage: ddk-send-fieldstation <job-id> <artifact-name> <local-path>
+Usage: ddk-send-fieldstation <job-id> <artifact-name> <local-path> [tree]
 
-POSTs the file to <lane>/v1/inbox?job=<job>&name=<name> with the lane token
-(/etc/ddk-lane.url, /etc/ddk-lane.token). Prints the lane's JSON reply.
+POSTs the file to <lane>/v1/inbox?job=<job>&name=<name>[&tree=<tree>] with the
+lane token (/etc/ddk-lane.url, /etc/ddk-lane.token). Prints the lane's JSON reply.
 Exit 0 on a stored file, 1 on any failure (with {"ok":false,"error":...}).
 """
 import json
@@ -24,9 +24,10 @@ def fail(msg):
 
 
 def main():
-    if len(sys.argv) != 4:
-        fail("usage: ddk-send-fieldstation <job-id> <artifact-name> <path>")
+    if len(sys.argv) not in (4, 5):
+        fail("usage: ddk-send-fieldstation <job-id> <artifact-name> <path> [tree]")
     job, name, path = sys.argv[1:4]
+    tree = sys.argv[4].strip("/") if len(sys.argv) == 5 else ""
     if not os.path.isfile(path):
         fail("artifact not found: %s" % path)
     try:
@@ -40,7 +41,7 @@ def main():
         fail("lane url or token is empty")
     with open(path, "rb") as handle:
         body = handle.read()
-    url = "%s/v1/inbox?%s" % (base, urllib.parse.urlencode({"job": job, "name": name}))
+    url = "%s/v1/inbox?%s" % (base, urllib.parse.urlencode({"job": job, "name": name, "tree": tree}))
     request = urllib.request.Request(url, data=body, method="POST", headers={
         "Content-Type": "application/octet-stream",
         "X-DDK-Lane-Token": token.decode("utf-8", "replace"),
