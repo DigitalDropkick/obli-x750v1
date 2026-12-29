@@ -221,7 +221,7 @@ clients = {}
 frames_total = 0
 t_end = time.time() + 2.0
 while time.time() < t_end:
-    for fr in reader.read(limit=262144):
+    for fr in reader.read(limit=65536):
         if time.time() >= t_end:
             break
         frames_total += 1
@@ -368,7 +368,7 @@ for attempt in range(1, ATTEMPTS + 1):
         window = max(window, min(3.0, remaining))
     t_end = time.time() + window
     while time.time() < t_end:
-        for fr in reader.read(limit=262144):
+        for fr in reader.read(limit=65536):
             frames_total += 1
             process(fr)
             if time.time() >= t_end:
@@ -386,11 +386,15 @@ for attempt in range(1, ATTEMPTS + 1):
 
 # --- Verdict ---------------------------------------------------------------
 drain_end = time.time() + 8.0
-for fr in reader.read():
-    frames_total += 1
-    process(fr)
-    if time.time() >= drain_end:
+while time.time() < drain_end:
+    chunk = reader.read(limit=65536)
+    if not chunk:
         break
+    for fr in chunk:
+        frames_total += 1
+        process(fr)
+        if time.time() >= drain_end:
+            break
 
 summary = "Frames: %d  Deauth sent: %d  ACKed: %s  EAPOL: %d  Reconnect: %d" % (
     frames_total, deauth_sent, "yes" if acked else "no", eapol_count, reconnect)
