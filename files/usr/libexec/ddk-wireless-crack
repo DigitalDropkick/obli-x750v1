@@ -37,8 +37,20 @@ letmein1
 EOF
 fi
 
+# airdecap-ng needs the ESSID; take it (and the BSSID) from the capture's verdict
+# when the caller left them blank, as the RouterDash decrypt page does.
+verdict=""
+for candidate in "/overlay/ddk-field-console/artifacts/$job/handshake.txt" "/tmp/ddk/jobs/$job/handshake.txt"; do
+	if [ -f "$candidate" ]; then verdict="$candidate"; break; fi
+done
+if [ -n "$verdict" ]; then
+	[ -n "$ssid" ] || ssid="$(sed -n 's/^ssid:[[:space:]]*//p' "$verdict" | head -n 1)"
+	[ -n "$bssid" ] || bssid="$(sed -n 's/^bssid:[[:space:]]*//p' "$verdict" | head -n 1)"
+fi
+
 printf 'Capture: %s\n' "$capture"
 printf 'Wordlist: %s\n' "$wordlist"
+[ -n "$ssid" ] && printf 'ESSID: %s\n' "$ssid"
 out="$(aircrack-ng -w "$wordlist" ${bssid:+-b "$bssid"} "$capture" 2>&1 || true)"
 printf '%s\n' "$out" | tail -n 20
 key="$(printf '%s\n' "$out" | sed -n 's/.*KEY FOUND! \[ \(.*\) \].*/\1/p' | head -n 1)"
