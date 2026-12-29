@@ -180,11 +180,16 @@ time.sleep(0.5)
 width_arg = ""
 if WIDTH in ("20", "40", "80", "160"):
     width_arg = " %sMHz" % WIDTH
-run("iw dev %s set channel %d%s" % (MON, CHANNEL, width_arg))
-time.sleep(0.5)
-_, info = run("iw dev %s info" % MON)
-m = re.search(r"channel (\d+)", info)
-tuned = int(m.group(1)) if m else None
+tuned = None
+for _try in range(4):
+    run("iw dev %s set channel %d%s" % (MON, CHANNEL, width_arg))
+    time.sleep(0.5)
+    _, info = run("iw dev %s info" % MON)
+    m = re.search(r"channel (\d+)", info)
+    tuned = int(m.group(1)) if m else None
+    if tuned == CHANNEL:
+        break
+    time.sleep(1.0)
 if tuned != CHANNEL:
     finish("channel tune failed",
            "could not tune %s to channel %d (read back %s)" % (PHY, CHANNEL, tuned),
