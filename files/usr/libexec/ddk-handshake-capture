@@ -177,9 +177,13 @@ if rc != 0:
 MON_UP = True
 run("ip link set %s up" % MON)
 time.sleep(0.5)
-width_arg = ""
-if WIDTH in ("20", "40", "80", "160"):
-    width_arg = " %sMHz" % WIDTH
+width_arg = " HT20"
+if WIDTH == "40":
+    width_arg = " HT40+"
+elif WIDTH == "80":
+    width_arg = " 80MHz"
+elif WIDTH == "160":
+    width_arg = " 160MHz"
 tuned = None
 for _try in range(4):
     run("iw dev %s set channel %d%s" % (MON, CHANNEL, width_arg))
