@@ -3654,7 +3654,7 @@ function FS_TREE.vendor_slug(vendor)
 			for _, word in ipairs(FS_TREE.corp) do
 				if tok == word then return "" end
 			end
-			return tok
+			return "-" .. tok
 		end)
 		if trimmed == out then break end
 		out = trimmed:gsub("%-+$", "")
