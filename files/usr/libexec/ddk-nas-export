@@ -100,6 +100,10 @@ class Local:
         temporary.write_bytes(data)
         temporary.replace(target)
 
+    def batch(self, puts, skip_mkdirs=False):
+        for relpath, data in puts:
+            self.put(relpath, data)
+
     def get(self, relpath):
         return (self.root / relpath).read_bytes()
 
@@ -180,17 +184,35 @@ class Smb:
             self._run(commands, check=False)
 
     def put(self, relpath, data):
-        handle, temporary = tempfile.mkstemp(prefix='ddk-nas-')
+        self.batch([(relpath, data)])
+
+    def batch(self, puts, skip_mkdirs=False):
+        """Write several files in ONE smbclient session: session setup is the cost."""
+        commands = []
+        created = set()
+        temporaries = []
         try:
-            with os.fdopen(handle, 'wb') as stream:
-                stream.write(data)
-            self._mkdirs(relpath)
-            self._run(['put ' + temporary + ' ' + relpath])
+            for relpath, data in puts:
+                handle, temporary = tempfile.mkstemp(prefix='ddk-nas-')
+                temporaries.append(temporary)
+                with os.fdopen(handle, 'wb') as stream:
+                    stream.write(data)
+                if not skip_mkdirs:
+                    parts = relpath.split('/')[:-1]
+                    for index in range(len(parts)):
+                        directory = '/'.join(parts[:index + 1])
+                        if directory not in created:
+                            created.add(directory)
+                            commands.append('mkdir ' + directory)
+                commands.append('put ' + temporary + ' ' + relpath)
+            if commands:
+                self._run(commands)
         finally:
-            try:
-                os.unlink(temporary)
-            except OSError:
-                pass
+            for temporary in temporaries:
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
 
     def get(self, relpath):
         handle, temporary = tempfile.mkstemp(prefix='ddk-nas-')
@@ -266,9 +288,10 @@ def export(job_id, backend=None, config_path=None):
     try:
         receipt_dir = OUTBOX_ROOT / envelope_id(job_id)
         record = {}
+        puts = []
         if (receipt_dir / 'receipt.json').is_file():
             receipt = (receipt_dir / 'receipt.json').read_bytes()
-            backend.put(folder + '/receipt.json', receipt)
+            puts.append((folder + '/receipt.json', receipt))
             record = json.loads(receipt)
             items = record.get('artifacts', [])
         else:
@@ -292,7 +315,7 @@ def export(job_id, backend=None, config_path=None):
                 bulk.append({'name': item['name'], 'size': size})
                 continue
             data = source.read_bytes()
-            backend.put(folder + '/artifacts/' + item['name'], data)
+            puts.append((folder + '/artifacts/' + item['name'], data))
             files.append({'name': item['name'], 'size': len(data), 'sha256': sha256_hex(data)})
         try:
             previous = json.loads(backend.get(folder + '/manifest.json'))
@@ -326,8 +349,11 @@ def export(job_id, backend=None, config_path=None):
             'files': [merged_files[name] for name in sorted(merged_files)],
             'bulk': [merged_bulk[name] for name in sorted(merged_bulk)],
         }
-        backend.put(folder + '/manifest.json',
-                    json.dumps(manifest, sort_keys=True, indent=1).encode())
+        puts.append((folder + '/manifest.json',
+                     json.dumps(manifest, sort_keys=True, indent=1).encode()))
+        # One smbclient session for the whole export; mkdirs are skipped when
+        # the folder already exists (resumed runs, previous manifest found).
+        backend.batch(puts, skip_mkdirs=bool(previous))
         if metadata.get('action_id') in RESUMABLE:
             remember_folder(metadata['action_id'], folder)
         write_state(job_id, 'exported', folder=folder)

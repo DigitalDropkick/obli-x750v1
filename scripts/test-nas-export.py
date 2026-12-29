@@ -223,6 +223,74 @@ def test_bulk_artifact_over_1_mib_is_deferred_to_the_705():
         assert [entry["name"] for entry in manifest["files"]] == ["hop.txt"], manifest["files"]
 
 
+def test_export_batches_into_one_smbclient_session_and_skips_mkdirs_on_resume():
+    module = load()
+    with tempfile.TemporaryDirectory() as root:
+        share = _export_env(module, root)
+        job = _hop_job(module, root, "job-1798483820-16615", 1798483820)
+        (pathlib.Path(root) / "artifacts" / job / "native-output.txt").write_text("out\n")
+        meta = json.loads((pathlib.Path(root) / "jobs" / job / "metadata.json").read_text())
+        meta["artifacts"].append({"name": "native-output.txt", "sha256": "x"})
+        (pathlib.Path(root) / "jobs" / job / "metadata.json").write_text(json.dumps(meta))
+
+        sessions = []
+
+        class Recording(module.Smb):
+            def _run(self, commands, check=True):
+                sessions.append(list(commands))
+                return super()._run(commands, check=check)
+
+        def fake_backend(config_path=None):
+            backend = Recording("//10.0.0.144/Overflow")
+            backend.put = lambda relpath, data: _local_put(share, relpath, data)
+            backend.get = lambda relpath: (share / relpath).read_bytes()
+            backend.batch = lambda puts, skip_mkdirs=False: _record_batch(
+                backend, sessions, share, puts, skip_mkdirs)
+            return backend
+
+        def _local_put(share_root, relpath, data):
+            target = share_root / relpath
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+
+        def _record_batch(backend, log, share_root, puts, skip_mkdirs):
+            log.append({"skip_mkdirs": skip_mkdirs, "puts": [rel for rel, _ in puts]})
+            for relpath, data in puts:
+                _local_put(share_root, relpath, data)
+
+        module.backend_from_config = fake_backend
+        first = module.export(job)
+        assert first["state"] == "exported", first
+        batch = [entry for entry in sessions if isinstance(entry, dict)]
+        assert len(batch) == 1, sessions
+        assert batch[0]["skip_mkdirs"] is False, batch
+        assert sorted(batch[0]["puts"]) == sorted([
+            first["folder"] + "/artifacts/hop.txt",
+            first["folder"] + "/artifacts/native-output.txt",
+            first["folder"] + "/manifest.json",
+        ]), batch[0]["puts"]
+
+        # second export into the same folder: manifest exists -> no mkdirs
+        second = module.export(job)
+        assert second["state"] == "exported", second
+        batch = [entry for entry in sessions if isinstance(entry, dict)]
+        assert len(batch) == 2, sessions
+        assert batch[1]["skip_mkdirs"] is True, batch[1]
+
+        # the SMB command list itself: one session, mkdirs before puts
+        commands = []
+        smb = module.Smb("//10.0.0.144/Overflow")
+        smb._run = lambda cmds, check=True: commands.extend(cmds)
+        smb.batch([("misc/f1/artifacts/a.txt", b"a"), ("misc/f1/artifacts/b.txt", b"b"),
+                   ("misc/f1/manifest.json", b"{}")])
+        assert commands[:3] == ["mkdir misc", "mkdir misc/f1", "mkdir misc/f1/artifacts"], commands
+        assert sum(1 for c in commands if c.startswith("put ")) == 3, commands
+        assert sum(1 for c in commands if c.startswith("mkdir ")) == 3, commands
+        commands.clear()
+        smb.batch([("misc/f1/manifest.json", b"{}")], skip_mkdirs=True)
+        assert commands == ["put " + commands[0].split(" ")[1] + " misc/f1/manifest.json"], commands
+
+
 def main():
     tests = [
         test_empty_local_listing_exits_zero_with_empty_array,
@@ -233,6 +301,7 @@ def main():
         test_stale_resume_pointer_starts_a_new_folder,
         test_manifest_merges_across_resume_runs_with_real_sha256,
         test_bulk_artifact_over_1_mib_is_deferred_to_the_705,
+        test_export_batches_into_one_smbclient_session_and_skips_mkdirs_on_resume,
     ]
     for test in tests:
         test()
