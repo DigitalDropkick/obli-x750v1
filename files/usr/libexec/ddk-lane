@@ -202,6 +202,34 @@ def crack_hash(hash_path, work, wordlists):
     return "exhausted", None, log[-400:]
 
 
+def essid_wordlist(hashes, work):
+    """Derive an SSID-shaped wordlist from the first WPA*02 line (field 5 hex)."""
+    fields = hashes[0].strip().split("*")
+    if len(fields) < 6 or fields[1] != "02":
+        return "", 0
+    try:
+        raw = bytes.fromhex(fields[5])
+    except ValueError:
+        return "", 0
+    if not 1 <= len(raw) <= 32 or any(b < 32 or b > 126 for b in raw):
+        return "", 0
+    essid = raw.decode("ascii")
+    safe = "".join(c for c in essid if c.isalnum() or c in "-_.")[:32] or "ssid"
+    name = "ssid-%s.txt" % safe
+    path = os.path.join(work, name)
+    code, _log = _run(["hcxpsktool", "-e", essid, "-o", path], work, 60)
+    if code != 0 or not os.path.isfile(path):
+        return "", 0
+    with open(path, "rb") as handle:
+        lines = [line for line in handle.read().splitlines() if line]
+    unique = sorted(set(lines))
+    if not unique:
+        return "", 0
+    with open(path, "wb") as handle:
+        handle.write(b"\n".join(unique) + b"\n")
+    return name, os.path.getsize(path)
+
+
 def crack_request(body, name, wordlist=""):
     """Accept a pcap or a .22000 hash file and return the crack result dict."""
     work = os.path.join(CRACK_DIR, name)
@@ -222,12 +250,17 @@ def crack_request(body, name, wordlist=""):
         hashes = [line for line in handle if line.startswith("WPA*")]
     if not hashes:
         return {"ok": True, "name": name, "state": "no-hashes", "password": None}
+    essid_name, essid_bytes = ("", 0)
+    if not wordlist:
+        essid_name, essid_bytes = essid_wordlist(hashes, work)
     names = [wordlist] if wordlist else WORDLIST_ORDER
+    if essid_name:
+        names = [names[0], essid_name] + names[1:]
     paths = []
     for item in names:
         if not NAME_RE.match(item):
             continue
-        candidate = os.path.join(WORDLIST_DIR, item)
+        candidate = os.path.join(work, item) if item == essid_name else os.path.join(WORDLIST_DIR, item)
         if os.path.isfile(candidate) and os.path.getsize(candidate) > 0:
             paths.append(candidate)
     if not paths:
@@ -236,6 +269,7 @@ def crack_request(body, name, wordlist=""):
     state, password, log = crack_hash(hash_path, work, paths)
     result = {"ok": True, "name": name, "state": state, "password": password,
               "hashes": len(hashes), "wordlists": [os.path.basename(p) for p in paths],
+              "essid_list": essid_name, "essid_list_bytes": essid_bytes,
               "detail": log}
     try:
         with open(os.path.join(work, "result.json"), "w") as handle:
