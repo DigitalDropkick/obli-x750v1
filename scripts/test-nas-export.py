@@ -223,6 +223,24 @@ def test_bulk_artifact_over_1_mib_is_deferred_to_the_705():
         assert [entry["name"] for entry in manifest["files"]] == ["hop.txt"], manifest["files"]
 
 
+def test_undeclared_hop_segment_pcaps_are_recorded_as_bulk():
+    module = load()
+    with tempfile.TemporaryDirectory() as root:
+        share = _export_env(module, root)
+        job = _hop_job(module, root, "job-1798483820-16615", 1798483820)
+        art = pathlib.Path(root) / "artifacts" / job
+        (art / "hop-r1-phy1.pcap").write_bytes(b"\0" * (module.TEXT_LIMIT + 5))
+        (art / "hop-r2-phy1.pcap").write_bytes(b"\0" * 2048)
+        result = module.export(job)
+        assert result["state"] == "exported", result
+        folder = share / result["folder"]
+        manifest = json.loads((folder / "manifest.json").read_text())
+        assert [entry["name"] for entry in manifest["bulk"]] == ["hop-r1-phy1.pcap"], manifest["bulk"]
+        names = [entry["name"] for entry in manifest["files"]]
+        assert "hop-r2-phy1.pcap" in names and "hop.txt" in names, names
+        assert (folder / "artifacts" / "hop-r2-phy1.pcap").exists()
+
+
 def test_export_batches_into_one_smbclient_session_and_skips_mkdirs_on_resume():
     module = load()
     with tempfile.TemporaryDirectory() as root:
@@ -302,6 +320,7 @@ def main():
         test_manifest_merges_across_resume_runs_with_real_sha256,
         test_bulk_artifact_over_1_mib_is_deferred_to_the_705,
         test_export_batches_into_one_smbclient_session_and_skips_mkdirs_on_resume,
+        test_undeclared_hop_segment_pcaps_are_recorded_as_bulk,
     ]
     for test in tests:
         test()

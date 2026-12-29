@@ -300,7 +300,18 @@ def export(job_id, backend=None, config_path=None):
             items = metadata.get('artifacts', [])
         files = []
         bulk = []
-        for item in items:
+        # Hop captures write one pcap per round and the action only declares
+        # hop.txt, so pick up every capture file the job left behind too.
+        declared = {item.get('name') for item in items}
+        extra = []
+        job_artifacts = ARTIFACT_ROOT / job_id
+        if job_artifacts.is_dir():
+            for candidate in sorted(job_artifacts.iterdir()):
+                if candidate.name in declared or not candidate.is_file():
+                    continue
+                if candidate.suffix in ('.pcap', '.pcapng'):
+                    extra.append({'name': candidate.name})
+        for item in list(items) + extra:
             if item.get('availability', 'attached') != 'attached':
                 continue
             source = receipt_dir / 'artifacts' / item['name']
