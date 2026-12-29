@@ -3558,13 +3558,17 @@ end
 
 local OUI_TABLE = "/usr/share/ddk-field-console/oui.tsv.gz"
 
+local OUI_LENGTHS = { 9, 7, 6 }
+
 local function oui_lookup(macs)
 	local wanted, order = {}, {}
 	for _, mac in ipairs(macs) do
 		local hex = mac:gsub("[^%x]", ""):upper()
 		if #hex == 12 then
-			local prefix = hex:sub(1, 6)
-			if not wanted[prefix] then wanted[prefix] = true; order[#order + 1] = prefix end
+			for _, len in ipairs(OUI_LENGTHS) do
+				local prefix = hex:sub(1, len)
+				if not wanted[prefix] then wanted[prefix] = true; order[#order + 1] = prefix end
+			end
 		end
 	end
 	local found = {}
@@ -3572,7 +3576,7 @@ local function oui_lookup(macs)
 		local handle = io.popen("zcat " .. OUI_TABLE .. " 2>/dev/null")
 		if handle then
 			for line in handle:lines() do
-				local prefix, vendor = line:match("^(%x%x%x%x%x%x)\t(.+)$")
+				local prefix, vendor = line:match("^(%x+)\t(.+)$")
 				if prefix and wanted[prefix] then found[prefix] = vendor end
 			end
 			handle:close()
@@ -3582,9 +3586,14 @@ local function oui_lookup(macs)
 	for _, mac in ipairs(macs) do
 		local hex = mac:gsub("[^%x]", ""):upper()
 		local first = tonumber(hex:sub(1, 2), 16) or 0
+		local vendor = ""
+		for _, len in ipairs(OUI_LENGTHS) do
+			vendor = found[hex:sub(1, len)] or ""
+			if vendor ~= "" then break end
+		end
 		out[#out + 1] = {
 			mac = mac,
-			vendor = found[hex:sub(1, 6)] or "",
+			vendor = vendor,
 			random = (first % 4 >= 2),
 			multicast = (first % 2 == 1),
 			broadcast = (hex == "FFFFFFFFFFFF")
