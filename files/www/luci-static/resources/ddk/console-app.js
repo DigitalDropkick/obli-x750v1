@@ -2475,6 +2475,76 @@
 			showModal('Camera Artifact Error', h('div', { class: 'ddk-alert ddk-alert-error' }, error.message));
 		}
 	}
+	async function sendToFieldStation(job, artifact, control) {
+		try {
+			if (
+				!job ||
+				!/^job-\d+-\d+$/.test(job.id) ||
+				!artifact ||
+				!/^[A-Za-z0-9][A-Za-z0-9_.-]+$/.test(artifact.name) ||
+				artifact.name.indexOf('..') >= 0
+			)
+				throw new Error('The requested artifact did not match the DDK client allowlist.');
+			if (control) {
+				control.disabled = true;
+				control.textContent = 'Sending…';
+			}
+			var sent = await exec(['job', 'fieldstation', job.id, artifact.name]);
+			showModal(
+				'Sent to FieldStation',
+				h(
+					'div',
+					{},
+					h('p', {}, artifact.name + ' (' + formatBytes(sent.bytes || 0) + ') is now on the FieldStation work disk.'),
+					h('p', { class: 'ddk-muted' }, sent.path || ''),
+					h('p', { class: 'ddk-muted' }, 'sha256 ' + (sent.sha256 || ''))
+				)
+			);
+		} catch (error) {
+			showModal('FieldStation Send Failed', h('div', { class: 'ddk-alert ddk-alert-error' }, error.message));
+		} finally {
+			if (control) {
+				control.disabled = false;
+				control.textContent = 'Send to FieldStation';
+			}
+		}
+	}
+
+	async function sendAllToFieldStation(job, artifacts, control) {
+		var sent = 0;
+		var failed = [];
+		if (control) {
+			control.disabled = true;
+			control.textContent = 'Sending…';
+		}
+		try {
+			for (var i = 0; i < artifacts.length; i++) {
+				try {
+					await exec(['job', 'fieldstation', job.id, artifacts[i].name]);
+					sent++;
+				} catch (error) {
+					failed.push(artifacts[i].name + ': ' + error.message);
+				}
+			}
+		} finally {
+			if (control) {
+				control.disabled = false;
+				control.textContent = 'Send all files to FieldStation';
+			}
+		}
+		showModal(
+			failed.length ? 'FieldStation Send Incomplete' : 'Sent to FieldStation',
+			h(
+				'div',
+				{},
+				h('p', {}, sent + ' of ' + artifacts.length + ' files are now on the FieldStation work disk.'),
+				failed.length
+					? h('div', { class: 'ddk-alert ddk-alert-error' }, failed.join(' · '))
+					: null
+			)
+		);
+	}
+
 	async function downloadOperatorArtifact(job, artifact) {
 		var preview = arguments[2] === true;
 		try {
@@ -3044,6 +3114,9 @@
 									button('Download', 'ddk-button-secondary', function () {
 										downloadOperatorArtifact(job, artifact);
 									}),
+									button('Send to FieldStation', 'ddk-button-secondary', function (event) {
+										sendToFieldStation(job, artifact, event.currentTarget);
+									}),
 									['image/jpeg', 'image/png'].indexOf(artifact.content_type) >= 0 && artifact.size <= 16777216
 										? button('Preview', 'ddk-button-secondary', function () {
 												downloadOperatorArtifact(job, artifact, true);
@@ -3070,6 +3143,17 @@
 							)
 						)
 			);
+			if ((job.artifacts || []).length > 1)
+				filesContainer.insertBefore(
+					h(
+						'div',
+						{ class: 'ddk-action-row' },
+						button('Send all files to FieldStation', 'ddk-button-secondary', function (event) {
+							sendAllToFieldStation(job, job.artifacts, event.currentTarget);
+						})
+					),
+					filesContainer.firstChild
+				);
 			if (job.artifact && job.artifact.kind === 'camera_snapshot')
 				filesContainer.appendChild(
 					button('View camera snapshot', '', function () {

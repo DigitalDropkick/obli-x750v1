@@ -3,16 +3,19 @@
 
 GET  /healthz
 POST /v1/handshake/verify?bssid=<mac>&channel=<n>   body: raw pcap bytes
+POST /v1/inbox?job=<job-id>&name=<file>             body: raw file bytes
 Auth: X-DDK-Lane-Token vs the token file (default /etc/ddk-lane.token, 0600).
 Peers must be in 100.64.0.0/10, RFC1918 or loopback. Body capped at 64 MiB.
 
 Stdlib only. Reuses the router's own PcapReader/pair_ok from ddk_wireless.py
 so the verdict matches the in-process parse exactly.
 """
+import hashlib
 import hmac
 import ipaddress
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -27,6 +30,9 @@ MAX_BODY = 64 * 1024 * 1024
 TOKEN_PATH = os.environ.get("DDK_LANE_TOKEN_FILE", "/etc/ddk-lane.token")
 BIND = os.environ.get("DDK_LANE_BIND", "0.0.0.0")
 PORT = int(os.environ.get("DDK_LANE_PORT", "8731"))
+INBOX = os.environ.get("DDK_LANE_INBOX", "/mnt/FieldWork/ddk-inbox")
+JOB_RE = re.compile(r"^job-\d+-\d+$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$")
 
 ALLOWED_NETS = [ipaddress.ip_network(n) for n in (
     "100.64.0.0/10", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")]
@@ -177,8 +183,46 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True, "version": VERSION,
                          "loadavg": list(os.getloadavg()), "mem_available_mib": mem})
 
+    def _inbox(self, query):
+        """Store one job artifact on the work disk: <INBOX>/<job>/<name>."""
+        job = (query.get("job") or [""])[0].strip()
+        name = (query.get("name") or [""])[0].strip()
+        if not JOB_RE.match(job) or not NAME_RE.match(name) or ".." in name:
+            self._send(400, {"ok": False, "error": "bad job or name"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            self._send(400, {"ok": False, "error": "empty body"})
+            return
+        if length > MAX_BODY:
+            self._send(413, {"ok": False, "error": "body over 64 MiB"})
+            return
+        body = self.rfile.read(length)
+        dest_dir = os.path.join(INBOX, job)
+        try:
+            os.makedirs(dest_dir, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=dest_dir, prefix="." + name + ".", suffix=".part")
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(body)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, os.path.join(dest_dir, name))
+        except OSError as exc:
+            self._send(500, {"ok": False, "error": "inbox write failed: %s" % exc})
+            return
+        self._send(200, {"ok": True, "job": job, "name": name, "bytes": len(body),
+                         "sha256": hashlib.sha256(body).hexdigest(),
+                         "path": os.path.join(dest_dir, name)})
+
     def do_POST(self):
         parsed = urlparse(self.path)
+        if parsed.path == "/v1/inbox":
+            if not self._authed():
+                return
+            self._inbox(parse_qs(parsed.query))
+            return
         if parsed.path != "/v1/handshake/verify":
             self._send(404, {"ok": False, "error": "not found"})
             return

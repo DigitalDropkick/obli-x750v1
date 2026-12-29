@@ -4004,6 +4004,20 @@ elseif verb == "nas" and arg[2] == "state" and #arg == 3 then
 	if handle then handle:close() end
 	local decoded = output ~= "" and json.parse(output) or nil
 	respond(true, decoded or { job = arg[3], state = "pending" })
+elseif verb == "job" and arg[2] == "fieldstation" and #arg == 4 then
+	if not valid_job_id(arg[3]) then respond(false, nil, "Invalid DDK job ID", "INVALID_JOB_ID") end
+	local name = arg[4]
+	if not name:match("^[%w][%w%._%-]+$") or name:find("%.%.") then respond(false, nil, "Invalid artifact name", "INVALID_REQUEST") end
+	local path = ARTIFACT_ROOT .. "/" .. arg[3] .. "/" .. name
+	if not fs.lstat(path) then path = JOB_ROOT .. "/" .. arg[3] .. "/" .. name end
+	if not fs.lstat(path) then respond(false, nil, "Artifact not found", "ARTIFACT_NOT_FOUND") end
+	local handle = io.popen("/usr/libexec/ddk-send-fieldstation " .. shell_quote(arg[3]) .. " " .. shell_quote(name) .. " " .. shell_quote(path) .. " 2>/dev/null")
+	local output = handle and handle:read("*a") or ""
+	if handle then handle:close() end
+	local decoded = output ~= "" and json.parse(output) or nil
+	if type(decoded) ~= "table" then respond(false, nil, "FieldStation did not answer", "FIELDSTATION_UNREACHABLE") end
+	if not decoded.ok then respond(false, nil, decoded.error or "FieldStation rejected the file", "FIELDSTATION_REJECTED") end
+	respond(true, decoded)
 elseif verb == "report" and arg[2] == "view" and #arg == 3 then
 	if not valid_report_id(arg[3]) then respond(false, nil, "Invalid report ID", "INVALID_REPORT_ID") end
 	local content, truncated = read_limited(REPORT_ROOT .. "/" .. arg[3] .. ".txt", MAX_CAPTURE)
