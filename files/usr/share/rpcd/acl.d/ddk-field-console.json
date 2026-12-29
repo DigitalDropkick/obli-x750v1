@@ -19,6 +19,7 @@
 				"/usr/libexec/ddk-console wordlists": [ "exec" ],
 				"/usr/libexec/ddk-console wordlists705": [ "exec" ],
 				"/usr/libexec/ddk-console wordlists705 *": [ "exec" ],
+				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/.*": [ "read" ],
 				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/native-output.txt": [ "read" ],
 				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/rtkrcv.nav": [ "read" ],
 				"/overlay/ddk-field-console/artifacts/job-[0-9]*-[0-9]*/gnss-solution.pos": [ "read" ],
