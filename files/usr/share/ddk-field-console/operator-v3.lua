@@ -314,6 +314,7 @@ define("wireless.handshake","Capture a WPA handshake (channel-aware deauth + cap
 	local client=""
 	if o.client~="" then client=mac(o.client,"Client");assert(client~=ap,"Client and access point must differ") end
 	p.resource="wireless-handshake-"..o.phy;p.window=true
+	p.wall_timeout=math.max(60,o.seconds+30)
 	p.confirm="HANDSHAKE "..ap.." ON CHANNEL "..o.channel
 	p.artifacts={artifact("wireless.pcap",64*1048576,"wireless_capture"),artifact("handshake.txt",65536,"handshake_verdict")}
 	p.artifacts[1].content_type="application/vnd.tcpdump.pcap"
