@@ -813,18 +813,20 @@ define("wireless.file_analysis","Wireless capture analysis","SECURITY",{"/usr/bi
 	add(a,p.upload(o.input));return a
 end)
 
-define("wireless.crack","Crack and decrypt a capture (GPU or local)","SECURITY",{"/usr/libexec/ddk-wireless-crack","/usr/libexec/ddk-gpu-crack"},common({
+define("wireless.crack","Crack and decrypt a capture (GPU, FieldStation VM or local)","SECURITY",{"/usr/libexec/ddk-wireless-crack","/usr/libexec/ddk-gpu-crack","/usr/libexec/ddk-vm-crack"},common({
 	text("job","Capture job ID","",""),
 	optional_live("wordlist","Wordlist file","uploads"),
 	optional_live("wordlist_name","Installed wordlist","wordlists"),
 	text("bssid","Access point MAC (optional)","","optional_mac"),
 	text("ssid","Network name","","ssid"),
-	choice("target","Run on",{"auto","gpu","local"},"auto")
+	choice("target","Run on",{"auto","gpu","vm","local"},"auto")
 }),function(o,c,p)
 	assert(o.job:match("^job%-%d+%-%d+$"),"Enter a capture job ID like job-1798314070-22187")
 	p.resource="wireless-crack-"..o.job
 	local a
-	if o.target=="local" then
+	if o.target=="vm" then
+		a={"/usr/libexec/ddk-vm-crack",o.job,o.bssid~="" and o.bssid:lower() or "@EMPTY@",o.ssid~="" and o.ssid or "@EMPTY@","@ARTIFACT@/decrypted.pcap"}
+	elseif o.target=="local" then
 		local wl="-"
 		if o.wordlist~="" then wl=p.upload(o.wordlist)
 		elseif o.wordlist_name~="" then assert(o.wordlist_name:match("^[A-Za-z0-9_./-]+$") and not o.wordlist_name:find("..",1,true),"Invalid wordlist name");wl="/overlay/ddk-field-console/wordlists/"..o.wordlist_name end
