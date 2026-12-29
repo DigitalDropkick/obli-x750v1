@@ -210,7 +210,8 @@ say("Tuned %s to channel %d%s" % (PHY, CHANNEL, width_arg))
 # --- Preflight 3: tcpdump + live reader -----------------------------------
 TCPDUMP = subprocess.Popen(
     ["tcpdump", "-i", MON, "-s", "300", "-U", "-y", "IEEE802_11_RADIO", "-w", OUT,
-     "(ether proto 0x888e) or (wlan type mgt and wlan addr3 %s)" % BSSID],
+     "(ether proto 0x888e) or (wlan type mgt and wlan addr3 %s)"
+     " or (wlan type data and (wlan addr2 %s or wlan addr3 %s))" % (BSSID, BSSID, BSSID)],
     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 ready = False
 for _ in range(15):
