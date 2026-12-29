@@ -309,6 +309,47 @@ def test_export_batches_into_one_smbclient_session_and_skips_mkdirs_on_resume():
         assert commands == ["put " + commands[0].split(" ")[1] + " misc/f1/manifest.json"], commands
 
 
+def _handshake_job(module, root, job_id, created_at):
+    job = pathlib.Path(root) / "jobs" / job_id
+    job.mkdir(parents=True)
+    art = pathlib.Path(root) / "artifacts" / job_id
+    art.mkdir(parents=True)
+    (art / "handshake.txt").write_text(
+        "HANDSHAKE CAPTURED\n"
+        "pair: M1+M2 client 78:20:51:30:bd:f6\n"
+        "ssid: LFT1\n"
+        "bssid: 38:94:ed:eb:59:81\n"
+        "channel: 4\n"
+        "security: WPA2-PSK\n"
+        "eapol: 16  messages: M1,M2,M3,M4\n")
+    (art / "wireless.pcap").write_bytes(b"\xd4\xc3\xb2\xa1")
+    (job / "metadata.json").write_text(json.dumps({
+        "action_id": "wireless.handshake",
+        "label": "Handshake capture",
+        "options": {"bssid": "38:94:ed:eb:59:81", "channel": 4},
+        "created_at": created_at,
+        "artifacts": [{"name": "handshake.txt", "sha256": "x"},
+                      {"name": "wireless.pcap", "sha256": "x"}],
+    }))
+    return job_id
+
+
+def test_manifest_carries_the_handshake_verdict():
+    module = load()
+    with tempfile.TemporaryDirectory() as root:
+        share = _export_env(module, root)
+        job = _handshake_job(module, root, "job-1798517918-31165", 1798517918)
+        result = module.export(job)
+        manifest = json.loads((share / result["folder"] / "manifest.json").read_text())
+        verdict = manifest.get("verdict")
+        assert verdict, manifest
+        assert verdict["verdict"] == "HANDSHAKE CAPTURED", verdict
+        assert verdict["eapol"] == 16, verdict
+        assert verdict["pair"] == "M1+M2 client 78:20:51:30:bd:f6", verdict
+        assert verdict["bssid"] == "38:94:ed:eb:59:81", verdict
+        assert verdict["channel"] == "4", verdict
+
+
 def main():
     tests = [
         test_empty_local_listing_exits_zero_with_empty_array,
@@ -318,6 +359,7 @@ def main():
         test_hop_capture_resumes_the_same_folder_within_the_window,
         test_stale_resume_pointer_starts_a_new_folder,
         test_manifest_merges_across_resume_runs_with_real_sha256,
+        test_manifest_carries_the_handshake_verdict,
         test_bulk_artifact_over_1_mib_is_deferred_to_the_705,
         test_export_batches_into_one_smbclient_session_and_skips_mkdirs_on_resume,
         test_undeclared_hop_segment_pcaps_are_recorded_as_bulk,

@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""ddk-lane — host-agnostic verdict worker for the field console.
+
+GET  /healthz
+POST /v1/handshake/verify?bssid=<mac>&channel=<n>   body: raw pcap bytes
+Auth: X-DDK-Lane-Token vs the token file (default /etc/ddk-lane.token, 0600).
+Peers must be in 100.64.0.0/10, RFC1918 or loopback. Body capped at 64 MiB.
+
+Stdlib only. Reuses the router's own PcapReader/pair_ok from ddk_wireless.py
+so the verdict matches the in-process parse exactly.
+"""
+import hmac
+import ipaddress
+import json
+import os
+import sys
+import tempfile
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ddk_wireless as W  # noqa: E402
+
+VERSION = 1
+MAX_BODY = 64 * 1024 * 1024
+TOKEN_PATH = os.environ.get("DDK_LANE_TOKEN_FILE", "/etc/ddk-lane.token")
+BIND = os.environ.get("DDK_LANE_BIND", "0.0.0.0")
+PORT = int(os.environ.get("DDK_LANE_PORT", "8731"))
+
+ALLOWED_NETS = [ipaddress.ip_network(n) for n in (
+    "100.64.0.0/10", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")]
+
+
+def peer_allowed(addr):
+    try:
+        ip = ipaddress.ip_address(addr.split("%")[0])
+    except ValueError:
+        return False
+    if ip.version == 6:
+        ip = ip.ipv4_mapped or ip
+        if ip.version == 6:
+            return str(ip) == "::1"
+    return any(ip in net for net in ALLOWED_NETS)
+
+
+def token():
+    try:
+        with open(TOKEN_PATH, "rb") as handle:
+            return handle.read().strip()
+    except OSError:
+        return b""
+
+
+def verify_pcap(path, bssid, client=""):
+    """Same rules as ddk-handshake-capture's process(): returns the verdict dict."""
+    bssid = bssid.lower()
+    client = client.lower()
+    t0 = time.time()
+    reader = W.PcapReader(path)
+    frames_total = 0
+    eapol_count = 0
+    reconnect = 0
+    client_frames = 0
+    pmkid = False
+    pair = None
+    pair_client = ""
+    ssid = ""
+    sec = {}
+    msgs = []
+    while True:
+        chunk = reader.read(limit=4194304)
+        if not chunk:
+            break
+        for fr in chunk:
+            frames_total += 1
+            if fr["type"] == 0 and fr["subtype"] in (8, 5) and W.mac(fr["addr3"]) == bssid:
+                if fr.get("ssid"):
+                    ssid = fr["ssid"]
+                if fr.get("security"):
+                    sec.update(fr["security"])
+            addrs = [fr.get("addr1"), fr.get("addr2"), fr.get("addr3")]
+            macs = [W.mac(a) for a in addrs if a and len(a) == 6]
+            if fr["type"] == 0 and fr["subtype"] in (0, 2) and macs and macs[0] == bssid:
+                reconnect += 1
+            if client and client in macs:
+                client_frames += 1
+            info = fr.get("eapol")
+            if info and bssid in macs:
+                if macs[0] == bssid:
+                    peer = macs[1] if len(macs) > 1 else ""
+                else:
+                    peer = macs[0]
+                eapol_count += 1
+                if info.get("pmkid"):
+                    pmkid = True
+                msgs.append({"client": peer, "msg": info["msg"], "replay": info["replay"],
+                             "nonce": info["nonce"]})
+                usable = [m for m in msgs if not client or m["client"] == client]
+                found = W.pair_ok(usable)
+                if found and not pair:
+                    pair = found
+                    pair_client = peer
+    per_client = {}
+    for m in msgs:
+        per_client.setdefault(m["client"], set()).add(m["msg"])
+    seen_msgs = ",".join(sorted({m["msg"] for m in msgs})) or "none"
+    if pair:
+        verdict, reason = "HANDSHAKE CAPTURED", None
+    elif client and client_frames == 0:
+        verdict, reason = "NO VALID HANDSHAKE: client not heard", "client not heard"
+    elif eapol_count:
+        reason = "eapol seen but no pair (%s)" % seen_msgs
+        verdict = "NO VALID HANDSHAKE: " + reason
+    elif sec.get("mfpr"):
+        verdict, reason = "NO VALID HANDSHAKE: pmf required", "pmf required"
+    else:
+        verdict, reason = "NO VALID HANDSHAKE: no eapol seen", "no eapol seen"
+    return {
+        "verdict": verdict,
+        "reason": reason,
+        "pair": pair,
+        "client": pair_client or None,
+        "clients": [{"client": peer, "messages": sorted(ms)}
+                    for peer, ms in sorted(per_client.items())],
+        "eapol": eapol_count,
+        "frames": frames_total,
+        "reconnect": reconnect,
+        "pmkid": pmkid,
+        "ssid": ssid or None,
+        "security": sec.get("label"),
+        "pmf": "required" if sec.get("mfpr") else ("capable" if sec.get("mfpc") else "none"),
+        "ms": int((time.time() - t0) * 1000),
+    }
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "ddk-lane/%d" % VERSION
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
+
+    def _send(self, code, payload):
+        body = json.dumps(payload, sort_keys=True).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _authed(self):
+        if not peer_allowed(self.client_address[0]):
+            self._send(403, {"ok": False, "error": "peer not allowed"})
+            return False
+        want = token()
+        got = (self.headers.get("X-DDK-Lane-Token") or "").encode()
+        if not want or not hmac.compare_digest(want, got):
+            self._send(401, {"ok": False, "error": "bad token"})
+            return False
+        return True
+
+    def do_GET(self):
+        if urlparse(self.path).path != "/healthz":
+            self._send(404, {"ok": False, "error": "not found"})
+            return
+        if not self._authed():
+            return
+        mem = 0
+        try:
+            with open("/proc/meminfo") as handle:
+                for line in handle:
+                    if line.startswith("MemAvailable:"):
+                        mem = int(line.split()[1]) // 1024
+                        break
+        except OSError:
+            pass
+        self._send(200, {"ok": True, "version": VERSION,
+                         "loadavg": list(os.getloadavg()), "mem_available_mib": mem})
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if parsed.path != "/v1/handshake/verify":
+            self._send(404, {"ok": False, "error": "not found"})
+            return
+        if not self._authed():
+            return
+        query = parse_qs(parsed.query)
+        bssid = (query.get("bssid") or [""])[0].strip().lower()
+        client = (query.get("client") or [""])[0].strip().lower()
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            self._send(400, {"ok": False, "error": "empty body"})
+            return
+        if length > MAX_BODY:
+            self._send(413, {"ok": False, "error": "body over 64 MiB"})
+            return
+        if len(bssid) != 17:
+            self._send(400, {"ok": False, "error": "bssid required"})
+            return
+        body = self.rfile.read(length)
+        fd, path = tempfile.mkstemp(prefix="ddk-lane-", suffix=".pcap")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(body)
+            result = verify_pcap(path, bssid, client)
+        except Exception as exc:  # noqa: BLE001 — always answer JSON
+            self._send(500, {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)})
+            return
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        self._send(200, result)
+
+
+def main():
+    server = ThreadingHTTPServer((BIND, PORT), Handler)
+    sys.stderr.write("ddk-lane listening on %s:%d token=%s\n"
+                     % (BIND, PORT, "yes" if token() else "MISSING"))
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

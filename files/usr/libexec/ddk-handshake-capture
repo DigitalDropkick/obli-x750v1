@@ -16,6 +16,8 @@ import struct
 import subprocess
 import sys
 import time
+import json
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ddk_wireless as W  # noqa: E402
@@ -395,16 +397,74 @@ for attempt in range(1, ATTEMPTS + 1):
             burst_more = False
 
 # --- Verdict ---------------------------------------------------------------
-drain_end = time.time() + 8.0
-while time.time() < drain_end:
-    chunk = reader.read(limit=65536)
-    if not chunk:
-        break
-    for fr in chunk:
-        frames_total += 1
-        process(fr)
-        if time.time() >= drain_end:
+LANE_URL_FILE = "/etc/ddk-lane.url"
+LANE_TOKEN_FILE = "/etc/ddk-lane.token"
+
+
+def lane_verify():
+    """POST the capture to the compute lane. Raises on any problem."""
+    with open(LANE_URL_FILE) as handle:
+        base = handle.read().strip().rstrip("/")
+    with open(LANE_TOKEN_FILE, "rb") as handle:
+        token = handle.read().strip()
+    with open(OUT, "rb") as handle:
+        body = handle.read()
+    url = "%s/v1/handshake/verify?bssid=%s&channel=%d" % (base, BSSID, CHANNEL)
+    if CLIENT:
+        url += "&client=" + CLIENT
+    request = urllib.request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "application/octet-stream",
+        "X-DDK-Lane-Token": token.decode("utf-8", "replace"),
+    })
+    with urllib.request.urlopen(request, timeout=20) as response:
+        payload = json.loads(response.read().decode("utf-8", "replace"))
+    if not isinstance(payload, dict) or "verdict" not in payload:
+        raise ValueError("bad lane reply")
+    return payload
+
+
+lane = None
+try:
+    with open(LANE_URL_FILE) as _handle:
+        _lane_url = _handle.read().strip()
+except OSError:
+    _lane_url = ""
+if _lane_url:
+    try:
+        lane = lane_verify()
+        say("lane_used: true lane_ms: %d" % int(lane.get("ms") or 0))
+    except Exception as _exc:  # noqa: BLE001 — never fail a job on the lane
+        _msg = (str(_exc).splitlines() or [type(_exc).__name__])[0][:80]
+        say("lane_used: false error: %s" % _msg)
+
+if lane is None:
+    drain_end = time.time() + 8.0
+    while time.time() < drain_end:
+        chunk = reader.read(limit=65536)
+        if not chunk:
             break
+        for fr in chunk:
+            frames_total += 1
+            process(fr)
+            if time.time() >= drain_end:
+                break
+
+if lane is not None:
+    pair = lane.get("pair")
+    pair_client = lane.get("client") or ""
+    eapol_count = int(lane.get("eapol") or 0)
+    frames_total = int(lane.get("frames") or 0)
+    reconnect = int(lane.get("reconnect") or 0)
+    pmkid = bool(lane.get("pmkid"))
+    if lane.get("ssid"):
+        ssid = lane["ssid"]
+    if lane.get("security"):
+        sec["label"] = lane["security"]
+    if lane.get("pmf"):
+        sec["mfpr"] = lane["pmf"] == "required"
+        sec["mfpc"] = lane["pmf"] in ("required", "capable")
+    msgs = [{"client": c.get("client", ""), "msg": m}
+            for c in (lane.get("clients") or []) for m in c.get("messages", [])]
 
 summary = "Frames: %d  Deauth sent: %d  ACKed: %s  EAPOL: %d  Reconnect: %d" % (
     frames_total, deauth_sent, "yes" if acked else "no", eapol_count, reconnect)
@@ -432,7 +492,17 @@ if pair:
     say(summary)
     finish(None, None, ["pair: %s client %s" % (pair, pair_client)] + detail_lines)
 
-if CLIENT and client_frames == 0:
+if lane is not None and lane.get("reason"):
+    reason = lane["reason"]
+    if reason == "client not heard":
+        detail = "Client %s was never heard on %s" % (CLIENT, BSSID)
+    elif reason.startswith("eapol seen but no pair"):
+        detail = "EAPOL seen (%s) but no crackable pair" % seen_msgs
+    elif reason == "pmf required":
+        detail = "PMF required — unauthenticated deauth is ignored"
+    else:
+        detail = "No EAPOL frames seen"
+elif CLIENT and client_frames == 0:
     reason = "client not heard"
     detail = "Client %s was never heard on %s" % (CLIENT, BSSID)
 elif eapol_count:

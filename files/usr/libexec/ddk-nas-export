@@ -300,6 +300,7 @@ def export(job_id, backend=None, config_path=None):
             items = metadata.get('artifacts', [])
         files = []
         bulk = []
+        texts = {}
         # Hop captures write one pcap per round and the action only declares
         # hop.txt, so pick up every capture file the job left behind too.
         declared = {item.get('name') for item in items}
@@ -328,6 +329,8 @@ def export(job_id, backend=None, config_path=None):
             data = source.read_bytes()
             puts.append((folder + '/artifacts/' + item['name'], data))
             files.append({'name': item['name'], 'size': len(data), 'sha256': sha256_hex(data)})
+            if item['name'].endswith('.txt'):
+                texts[item['name']] = data
         try:
             previous = json.loads(backend.get(folder + '/manifest.json'))
             if not isinstance(previous, dict):
@@ -345,6 +348,28 @@ def export(job_id, backend=None, config_path=None):
         jobs = [job for job in previous.get('jobs', []) if isinstance(job, str)]
         if job_id not in jobs:
             jobs.append(job_id)
+        verdict = None
+        if 'handshake.txt' in texts:
+            lines = texts['handshake.txt'].decode('utf-8', 'replace').splitlines()
+            fields = {}
+            for line in lines[1:]:
+                if ':' in line:
+                    key, _, value = line.partition(':')
+                    fields[key.strip()] = value.strip()
+            eapol = None
+            if 'eapol' in fields:
+                try:
+                    eapol = int(fields['eapol'].split()[0])
+                except ValueError:
+                    eapol = None
+            verdict = {'verdict': lines[0].strip() if lines else None,
+                       'eapol': eapol,
+                       'pair': fields.get('pair'),
+                       'ssid': fields.get('ssid'),
+                       'bssid': fields.get('bssid'),
+                       'channel': fields.get('channel'),
+                       'security': fields.get('security')}
+            verdict = {k: v for k, v in verdict.items() if v is not None}
         manifest = {
             'schema': 'ddk-nas-export/v1',
             'job': job_id,
@@ -360,6 +385,8 @@ def export(job_id, backend=None, config_path=None):
             'files': [merged_files[name] for name in sorted(merged_files)],
             'bulk': [merged_bulk[name] for name in sorted(merged_bulk)],
         }
+        if verdict:
+            manifest['verdict'] = verdict
         puts.append((folder + '/manifest.json',
                      json.dumps(manifest, sort_keys=True, indent=1).encode()))
         # One smbclient session for the whole export; mkdirs are skipped when
