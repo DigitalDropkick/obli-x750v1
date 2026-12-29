@@ -187,6 +187,7 @@ elif WIDTH == "80":
 elif WIDTH == "160":
     width_arg = " 160MHz"
 tuned = None
+step_ch = 6 if CHANNEL != 6 else 11
 for _try in range(4):
     run("iw dev %s set channel %d%s" % (MON, CHANNEL, width_arg))
     time.sleep(0.5)
@@ -195,6 +196,10 @@ for _try in range(4):
     tuned = int(m.group(1)) if m else None
     if tuned == CHANNEL:
         break
+    # qcacld quirk: a set straight from the AP's channel can silently no-op;
+    # stepping to another channel first makes the retry take.
+    run("iw dev %s set channel %d HT20" % (MON, step_ch))
+    time.sleep(0.5)
     time.sleep(1.0)
 if tuned != CHANNEL:
     finish("channel tune failed",
